@@ -4114,3 +4114,7 @@ input[data-est="1"] { background: var(--warn-soft); }
 
 /* أثناء الكتابة (الكيبورد مفتوح) لا يغطي زر «إضافة صنف» العائم الخانات */
 body.typing .price-add-bar { display: none; }
+
+/* خلية القائمة المفتوحة فوق كل خلايا الصفوف الأخرى (العمود الثابت يجعل لكل خلية طبقتها) */
+.rmenu-host-open, .table td.row-actions.rmenu-host-open, td.rmenu-host-open { position: relative; z-index: 60 !important; }
+@media (min-width: 961px) { .table-wrap > .table td.row-actions.rmenu-host-open { position: sticky; } }

@@ -206,6 +206,7 @@
     openMenu = null;
     list.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
+    document.querySelectorAll('.rmenu-host-open').forEach((el) => el.classList.remove('rmenu-host-open'));
     if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
   }
   function openRowMenu(btn) {
@@ -213,6 +214,9 @@
     if (!list) return;
     list.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
+    // الخلية الثابتة (sticky) طبقة خاصة: بدون رفعها ترسم خلايا الصفوف التالية فوق القائمة وتقطع نصوصها
+    const host = btn.closest('td, th') || btn.closest('.ra');
+    if (host) host.classList.add('rmenu-host-open');
     const r = btn.getBoundingClientRect();
     const lw = list.offsetWidth, lh = list.offsetHeight;
     // RTL: تمتد القائمة من حافة الزر اليسرى نحو داخل الجدول، وتنقلب للأعلى قرب أسفل الشاشة
