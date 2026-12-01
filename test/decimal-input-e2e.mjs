@@ -175,12 +175,13 @@ try {
   await sleep(600);
   const tot3 = await page.evaluate(() => document.querySelector('.price-total b') ? document.querySelector('.price-total b').textContent : '');
   ok(/399\.75/.test(tot3), 'سعر الوحدة 399.75 يُحفظ بكسوره', tot3);
-  // زر «إضافة صنف» العائم: ظاهر مع الأصناف، ويضيف سطراً
-  const barShown = await page.evaluate(() => !document.getElementById('priceAddBar').hidden);
+  // زر «إضافة صنف» في نهاية القائمة: ظاهر مع الأصناف، تحت الجدول مباشرة (لا يطفو)، ويضيف سطراً
+  const bar = await page.evaluate(() => { const b = document.getElementById('btnAddManualEnd'), t = document.querySelector('#m-price .table-wrap');
+    return { shown: !b.hidden, pos: getComputedStyle(b).position, below: b.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 1 }; });
   const n0 = await page.evaluate(() => document.querySelectorAll('#priceTable input[data-k="name"]').length);
-  await page.evaluate(() => document.getElementById('btnAddManualSticky').click()); await sleep(600);
+  await page.evaluate(() => document.getElementById('btnAddManualEnd').click()); await sleep(600);
   const n1 = await page.evaluate(() => document.querySelectorAll('#priceTable input[data-k="name"]').length);
-  ok(barShown && n1 === n0 + 1, 'زر «إضافة صنف» العائم ظاهر ويضيف سطراً', { barShown, n0, n1 });
+  ok(bar.shown && bar.pos === 'static' && bar.below && n1 === n0 + 1, 'زر «إضافة صنف» في نهاية القائمة (غير عائم) ويضيف سطراً', { bar, n0, n1 });
   // سعر الصنف الجديد «0»: يُحدَّد عند الضغط فتستبدله الكتابة (لا «0250»)، والإجمالي يتحدث أثناء الكتابة
   const pKey = await page.evaluate(() => [...document.querySelectorAll('input[data-price^="manual:"]')].pop().dataset.price);
   const PS = `input[data-price="${pKey}"]`;
@@ -201,10 +202,15 @@ try {
   // الكمية «1» الافتراضية: لمسها ثم كتابة 5 تعطي 5 لا 15، وزر الإضافة العائم مخفي أثناء الكتابة
   const QS = `input[data-m="${pKey.split(':')[1]}"][data-k="qty"]`;
   await page.click(QS); await sleep(250);
-  const hiddenWhileTyping = await page.evaluate(() => getComputedStyle(document.getElementById('priceAddBar')).display === 'none');
   await page.keyboard.type('5', { delay: 60 }); await sleep(250);
   const qv = await page.evaluate((q) => document.querySelector(q).value, QS);
-  ok(qv === '5' && hiddenWhileTyping, 'الكمية: «1» ثم كتابة 5 = 5 (لا 15)، وزر «إضافة صنف» مخفي أثناء الكتابة', { qv, hiddenWhileTyping });
+  ok(qv === '5', 'الكمية: «1» ثم كتابة 5 = 5 (لا 15)', { qv });
+  // الملخص يتحدث أثناء الكتابة بلا خروج من الخانة: 5 × 250 = 1250 في سطر الصنف و«مجموع الأصناف» يشمله
+  const live = await page.evaluate((q) => { const i = document.querySelector(q); return { focused: document.activeElement === i,
+    line: i.closest('tr').querySelector('.price-total b').textContent, sub: document.getElementById('priceSubtotal').textContent,
+    rem: document.getElementById('priceRem').textContent, mob: document.getElementById('mobRemaining').textContent }; }, QS);
+  const subN = parseFloat(String(live.sub).replace(/,/g, ''));
+  ok(live.focused && /1,250\.00/.test(live.line) && subN >= 1250,'أثناء كتابة الكمية: إجمالي السطر 1,250.00 و«مجموع الأصناف» يتحدث فوراً', live);
   // اقتراحات العميل: قائمة صلبة تحت الحقل، والاختيار يملأ الجوال
   await page.evaluate(() => document.querySelector('#stepNav a[data-stage="customer"]').click()); await sleep(600);
   await page.evaluate(() => { const i = document.getElementById('custName'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('custPhone').value = ''; });

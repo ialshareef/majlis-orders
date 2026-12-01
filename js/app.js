@@ -2577,11 +2577,27 @@ function canEditOrder(o) {
     n.focus({ preventScroll: true });
     try { if (start !== null) n.setSelectionRange(start, end); } catch (_) { /* */ }
   }
+  /** ملخص التسعير (مجموع الأصناف، الخصم، الضريبة، الإجمالي، المدفوع، المتبقي) من بيانات الطلب الحالية،
+      بلا إعادة رسم الجدول: يُستدعى أثناء الكتابة فيبقى الملخص مطابقاً لما في الخانات */
+  function updatePriceTotals() {
+    const { subtotal, vatEnabled, vatAmount, discount, total } = computeLines(cur);
+    $('#priceSubtotal').textContent = `${fmt(subtotal)} ${currency()}`;
+    $('#priceVat').textContent = vatEnabled ? `${fmt(vatAmount)} ${currency()}` : '—';
+    $('#priceTotal').textContent = `${fmt(total)} ${currency()}`;
+    $('#discRow').dataset.state = discount > 0.004 ? 'show' : 'none';
+    $('#priceDiscount').textContent = discount > 0.004 ? `- ${fmt(discount)} ${currency()}` : '—';
+    // خلاصة الطلب كاملة في مكان واحد: المدفوع والمتبقي تحت الإجمالي مباشرة
+    const pPaid = paidOf(cur), pRem = remainingOf(total, pPaid);
+    $('#pricePaid').textContent = `${fmt(pPaid)} ${currency()}`;
+    $('#priceRem').textContent = `${fmt(pRem)} ${currency()}`;
+    $('#priceRemRow').dataset.state = total <= 0 ? 'none' : pRem > 0.004 ? 'due' : pRem < -0.004 ? 'over' : 'clear';
+    cur.total = total;
+  }
   function renderPricing() {
-    const { lines, subtotal, vatEnabled, vatRate, vatAmount, discount, total } = computeLines(cur);
+    const { lines, vatEnabled, vatRate } = computeLines(cur);
     try { renderEstimate(); } catch (_) { /* التقدير لا يعطّل التسعير */ }
     const tb = $('#priceTable tbody');
-    { const bar = $('#priceAddBar'); if (bar) bar.hidden = !lines.length || readOnly; }
+    { const add = $('#btnAddManualEnd'); if (add) add.hidden = !lines.length || readOnly; }
     if (!lines.length) {
       // حالة فارغة تخصّ التسعير نفسه: عنوان صريح وإجراءان، بلا تعليمات مرحلة التصميم
       tb.innerHTML = `<tr><td colspan="8" class="empty">
@@ -2631,29 +2647,34 @@ function canEditOrder(o) {
         </tr>`;
       }).join('');
     }
-    $('#priceSubtotal').textContent = `${fmt(subtotal)} ${currency()}`;
-    $('#priceVat').textContent = vatEnabled ? `${fmt(vatAmount)} ${currency()}` : '—';
-    $('#priceTotal').textContent = `${fmt(total)} ${currency()}`;
-    $('#discRow').dataset.state = discount > 0.004 ? 'show' : 'none';
-    $('#priceDiscount').textContent = discount > 0.004 ? `- ${fmt(discount)} ${currency()}` : '—';
-    // خلاصة الطلب كاملة في مكان واحد: المدفوع والمتبقي تحت الإجمالي مباشرة
-    const pPaid = paidOf(cur), pRem = remainingOf(total, pPaid);
-    $('#pricePaid').textContent = `${fmt(pPaid)} ${currency()}`;
-    $('#priceRem').textContent = `${fmt(pRem)} ${currency()}`;
-    $('#priceRemRow').dataset.state = total <= 0 ? 'none' : pRem > 0.004 ? 'due' : pRem < -0.004 ? 'over' : 'clear';
+    updatePriceTotals();
     $('#vatEnabled').checked = vatEnabled;
     $('#vatRate').value = num(cur.vat ? cur.vat.rate : vatRate);
     $('#vatRate').disabled = !vatEnabled;
     $('#vatRow').style.opacity = vatEnabled ? '' : '.6';
-    cur.total = total;
 
-    // إجمالي السطر يتحدث أثناء الكتابة (الحفظ وإعادة الحساب الكامل عند الخروج من الخانة)
-    $$('input[data-price]', tb).forEach((inp) => inp.addEventListener('input', () => {
-      const tr = inp.closest('tr'), q = tr && tr.querySelector('[data-k="qty"], input[data-accqty]');
-      const line = lines.find((l) => l.key === inp.dataset.price);
-      const qty = q ? num(q.value) : (line ? num(line.qty) : 0);
+    // أثناء الكتابة: الرقم يُسجَّل في الطلب فوراً ويتحدث إجمالي السطر والملخص، بلا إعادة رسم الجدول
+    // (كان يُسجَّل عند الخروج من الخانة فقط، ولمس زر على iOS قد لا يُخرج التركيز فيبقى الملخص 0.00)
+    const lineTotalOf = (tr) => {
+      const q = tr && tr.querySelector('[data-k="qty"], input[data-accqty]'), p = tr && tr.querySelector('input[data-price]');
+      const line = p && lines.find((l) => l.key === p.dataset.price);
+      const qty = q ? num(latinDigits(q.value)) : (line ? num(line.qty) : 0);
       const cell = tr && tr.querySelector('.price-total b');
-      if (cell) cell.textContent = fmt(money(qty * Math.max(0, num(latinDigits(inp.value)))));
+      if (cell && p) cell.textContent = fmt(money(qty * Math.max(0, num(latinDigits(p.value)))));
+    };
+    const liveCommit = () => { setDirty(true); updatePriceTotals(); renderPayment(); };
+    $$('input[data-price]', tb).forEach((inp) => inp.addEventListener('input', () => {
+      const key = inp.dataset.price, v = Math.max(0, money(latinDigits(inp.value)));
+      if (key.startsWith('manual:')) { const r = cur.manualRows[+key.split(':')[1]]; if (r) r.price = v; }
+      else cur.priceOverrides[key] = v;
+      lineTotalOf(inp.closest('tr')); liveCommit();
+    }));
+    $$('input[data-m]', tb).forEach((el) => el.addEventListener('input', () => {
+      const r = cur.manualRows[+el.dataset.m];
+      if (!r) return;
+      r[el.dataset.k] = el.dataset.k === 'qty' ? Math.max(0, num(latinDigits(el.value))) : el.value;
+      if (el.dataset.k === 'qty') lineTotalOf(el.closest('tr'));
+      liveCommit();
     }));
     $$('input[data-price]', tb).forEach((inp) => inp.addEventListener('change', () => {
       const key = inp.dataset.price;
@@ -2713,7 +2734,7 @@ function canEditOrder(o) {
     }
   }
 
-  $('#btnAddManualSticky').addEventListener('click', () => $('#btnAddManual').click());
+  $('#btnAddManualEnd').addEventListener('click', () => $('#btnAddManual').click());
   // الكيبورد مفتوح (الكتابة في خانة): يُخفى زر الإضافة العائم حتى لا يغطي الخانات، ويعود بعد الانتهاء
   const isTyping = (el) => el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file', 'range', 'color'].includes(el.type)));
   document.addEventListener('focusin', (e) => document.body.classList.toggle('typing', isTyping(e.target)));

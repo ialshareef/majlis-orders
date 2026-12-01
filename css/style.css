@@ -4102,10 +4102,12 @@ input[data-est="1"] { background: var(--warn-soft); }
 .vj-row small { display: block; overflow-wrap: anywhere; }
 .vj-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .86rem; }
 
-/* زر «إضافة صنف» عائم أسفل الجدول: يبقى في المتناول مهما كثرت الأصناف */
-.price-add-bar { position: sticky; bottom: 12px; z-index: 5; display: flex; justify-content: center; padding: 10px 0 2px; pointer-events: none; }
-.price-add-bar .btn { pointer-events: auto; box-shadow: 0 8px 22px -10px rgba(0, 0, 0, .45); }
-@media (max-width: 960px) { .price-add-bar { bottom: calc(var(--bottomnav-h) + var(--actionbar-h) + 8px); } }
+/* «إضافة صنف» في نهاية القائمة مباشرة بعرض كامل: مكانه الطبيعي بعد آخر صنف، لا يطفو فوق البطاقات */
+.price-add-inline { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 10px 0 4px; padding: 10px 14px;
+  background: transparent; border: 1.5px dashed var(--line); border-radius: var(--r); color: var(--brand, var(--ink)); font: inherit; font-weight: 700; cursor: pointer; }
+.price-add-inline[hidden] { display: none; }
+.price-add-inline svg { width: 18px; height: 18px; }
+.price-add-inline:hover, .price-add-inline:focus-visible { background: var(--surface-2); border-color: currentColor; }
 /* اقتراحات العميل: قائمة صلبة تحت الحقل */
 .fld-body { position: relative; }
 .cust-sug { position: absolute; inset-inline: 0; top: 100%; z-index: 30; margin-top: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 12px 28px -12px rgba(0, 0, 0, .5); overflow: hidden; }
@@ -4114,8 +4116,6 @@ input[data-est="1"] { background: var(--warn-soft); }
 .cust-sug button:hover, .cust-sug button:focus { background: var(--surface-2); }
 .cust-sug small { color: var(--ink-3); direction: ltr; }
 
-/* أثناء الكتابة (الكيبورد مفتوح) لا يغطي زر «إضافة صنف» العائم الخانات */
-body.typing .price-add-bar { display: none; }
 
 /* خلية القائمة المفتوحة فوق كل خلايا الصفوف الأخرى (العمود الثابت يجعل لكل خلية طبقتها) */
 .rmenu-host-open, .table td.row-actions.rmenu-host-open, td.rmenu-host-open { position: relative; z-index: 60 !important; }
