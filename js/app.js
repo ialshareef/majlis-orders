@@ -2596,7 +2596,7 @@ function canEditOrder(o) {
           : `${esc(l.name)}${l.sub ? `<span class="sub">${esc(l.sub)}</span>` : ''}${overridden ? '<span class="custom-tag">سعر مخصص</span>' : ''}`;
         // كمية الإكسسوار تُكتب هنا وتنعكس على التصميم: تُضاف القطع أو تُحذف
         const qtyCell = l.kind === 'manual'
-          ? `<input class="inline num" type="number" step="0.01" min="0" data-m="${l.idx}" data-k="qty" value="${l.qty}">`
+          ? `<input class="inline num" type="text" inputmode="decimal" data-m="${l.idx}" data-k="qty" value="${l.qty}">`
           : l.kind === 'acc'
             ? `<input aria-label="عدد ${esc(l.name || 'الإكسسوار')}" title="تعديل العدد يضيف القطع أو يحذفها من التصميم" class="inline num" type="number" step="1" min="0" max="${ACC_MAX}" inputmode="numeric" data-accqty="${esc(l.itemId)}" value="${l.qty}">`
             : `<span class="num">${fmtQty(l.qty)}</span>`;
@@ -2707,6 +2707,10 @@ function canEditOrder(o) {
   }
 
   $('#btnAddManualSticky').addEventListener('click', () => $('#btnAddManual').click());
+  // الكيبورد مفتوح (الكتابة في خانة): يُخفى زر الإضافة العائم حتى لا يغطي الخانات، ويعود بعد الانتهاء
+  const isTyping = (el) => el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file', 'range', 'color'].includes(el.type)));
+  document.addEventListener('focusin', (e) => document.body.classList.toggle('typing', isTyping(e.target)));
+  document.addEventListener('focusout', () => setTimeout(() => document.body.classList.toggle('typing', isTyping(document.activeElement)), 0));
   $('#btnAddManual').addEventListener('click', () => {
     // المعرّف يربط السطر بتكلفته على الخادم حتى لو تغيّر ترتيب الأسطر
     cur.manualRows.push({ id: Store.uid(), name: '', qty: 1, price: 0, unit: 'قطعة' });
@@ -10599,12 +10603,17 @@ async function exportExpensesXlsx() {
   function caretToEnd(el) {
     const v = el.value;
     if (!v) return;
-    // قيمة صفرية افتراضية: تُحدَّد كلها فيستبدلها أول رقم يُكتب
-    if (/^0+([.,]0+)?$/.test(String(v).trim()) && el.type !== 'number') { try { el.setSelectionRange(0, v.length); } catch (_) { /* */ } return; }
-    /* خانات type=number لا تدعم setSelectionRange؛ إعادة كتابة القيمة تنقل المؤشر إلى النهاية. */
+    /* أول لمسة لخانة أرقام تحدّد القيمة كلها: أول رقم يُكتب يستبدلها (كانت «1» + «5» تصير 15، و«0» + «250» تصير 0250).
+       اللمسة التالية داخل الخانة تضع المؤشر حيث يشاء المستخدم للتعديل الجزئي. */
+    try { el.select(); return; } catch (_) { /* نوع لا يدعم التحديد */ }
     if (el.type === 'number') { el.value = ''; el.value = v; return; }
     try { el.setSelectionRange(v.length, v.length); } catch (_) { /* نوع لا يدعم تحديد النص */ }
   }
+  // الانتقال بأسهم الكيبورد (التالي/السابق) يركّز الخانة بلا لمس: تُحدَّد قيمتها أيضاً
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el instanceof HTMLInputElement && !el.readOnly && !el.disabled && el.matches(NUM_FIELDS) && el.value) setTimeout(() => { if (document.activeElement === el) { try { el.select(); } catch (_) { /* */ } } }, 0);
+  });
   let caretPending = null;
   document.addEventListener('pointerdown', (e) => {
     const el = e.target;

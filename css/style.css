@@ -4111,3 +4111,6 @@ input[data-est="1"] { background: var(--warn-soft); }
 .cust-sug button:last-child { border-bottom: 0; }
 .cust-sug button:hover, .cust-sug button:focus { background: var(--surface-2); }
 .cust-sug small { color: var(--ink-3); direction: ltr; }
+
+/* أثناء الكتابة (الكيبورد مفتوح) لا يغطي زر «إضافة صنف» العائم الخانات */
+body.typing .price-add-bar { display: none; }

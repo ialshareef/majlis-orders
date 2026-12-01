@@ -198,6 +198,13 @@ try {
   await page.click(PS); await sleep(400);
   const kf = await page.evaluate((q) => ({ same: document.activeElement === document.querySelector(q), name: document.querySelector(q).closest('tr').querySelector('[data-k="name"]').value }), PS);
   ok(kf.same && kf.name === 'طاولة', 'اسم الصنف ثم لمس السعر: يبقى التركيز في خانة السعر بعد إعادة الرسم', kf);
+  // الكمية «1» الافتراضية: لمسها ثم كتابة 5 تعطي 5 لا 15، وزر الإضافة العائم مخفي أثناء الكتابة
+  const QS = `input[data-m="${pKey.split(':')[1]}"][data-k="qty"]`;
+  await page.click(QS); await sleep(250);
+  const hiddenWhileTyping = await page.evaluate(() => getComputedStyle(document.getElementById('priceAddBar')).display === 'none');
+  await page.keyboard.type('5', { delay: 60 }); await sleep(250);
+  const qv = await page.evaluate((q) => document.querySelector(q).value, QS);
+  ok(qv === '5' && hiddenWhileTyping, 'الكمية: «1» ثم كتابة 5 = 5 (لا 15)، وزر «إضافة صنف» مخفي أثناء الكتابة', { qv, hiddenWhileTyping });
   // اقتراحات العميل: قائمة صلبة تحت الحقل، والاختيار يملأ الجوال
   await page.evaluate(() => document.querySelector('#stepNav a[data-stage="customer"]').click()); await sleep(600);
   await page.evaluate(() => { const i = document.getElementById('custName'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('custPhone').value = ''; });
