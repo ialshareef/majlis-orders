@@ -3,6 +3,9 @@
    ====================================================================== */
 (async function () {
   'use strict';
+  /* متصفح بلغة عربية (أو أي لغة من اليمين): يكتب أسماء «يوم/شهر/سنة» داخل خانة التاريخ بالعربية،
+     وفرض الاتجاه من اليسار عليها كان يقلب حروفها («موي/رهش/ىنس»). نترك للخانة اتجاهها الطبيعي هنا */
+  if (/^(ar|fa|he|ur)\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '')) document.documentElement.classList.add('rtl-locale');
 
   /* ---------------- أدوات عامة ---------------- */
   const $ = (s, r = document) => r.querySelector(s);
@@ -4692,7 +4695,8 @@ function docTitle(order) {
       const rem = remainingOf(o.total, o.paid);
       const cost = orderCost(o);
       const profit = orderProfit(o);
-      const comm = orderCommission(o);
+      // عرض السعر والملغى ليسا بيعاً: لا عمولة مستحقة تظهر لهما (كانت «لم تُصرف» توحي بدين قائم)
+      const comm = isSale(o) ? orderCommission(o) : null;
       const dash = '<span class="hint">—</span>';
       // المعرّف يصل من الخادم كما كتبه أي عميل: يُهرَّب قبل وضعه في سمة
       const oid = esc(o.id);
@@ -4702,7 +4706,7 @@ function docTitle(order) {
       const st = esc(o.status || 'new');
       return `
       <tr data-status="${st}" class="${late ? 'is-late' : ''}">
-        <td data-label="رقم الطلب" class="c-no"><b class="num">#${esc(o.number || '—')}</b>${o.status === 'quote' ? ' <span class="badge st-quote">عرض سعر</span>' : ''}${overpaidBy(o) ? ` <span class="badge over" title="المدفوع أكبر من الإجمالي — راجع الدفعات">زيادة ${fmt(overpaidBy(o))}</span>` : ''}<span class="sub"><bdi class="num" title="${esc(fmtDateTime(o.createdAt))}">${fmtDate(o.createdAt)}</bdi>${o.createdByName ? `<span class="sub-by" title="${esc(o.createdByName)}">${esc(o.createdByName)}</span>` : ''}</span></td>
+        <td data-label="رقم الطلب" class="c-no"><b class="num">#${esc(o.number || '—')}</b>${overpaidBy(o) ? ` <span class="badge over" title="المدفوع أكبر من الإجمالي — راجع الدفعات">زيادة ${fmt(overpaidBy(o))}</span>` : ''}<span class="sub"><bdi class="num" title="${esc(fmtDateTime(o.createdAt))}">${fmtDate(o.createdAt)}</bdi>${o.createdByName ? `<span class="sub-by" title="${esc(o.createdByName)}">${esc(o.createdByName)}</span>` : ''}</span></td>
         <td data-label="العميل" class="c-cust"><b dir="auto" title="${esc(o.customer?.name) || ''}">${esc(o.customer?.name) || '—'}</b>${o.customer?.phone ? `<span class="sub num">${esc(o.customer.phone)}</span>` : ''}</td>
         <td data-label="المجموع" class="num c-money c-total">${fmt(o.total)}</td>
         <td data-label="التكلفة" class="num c-money c-cost${canSeeCosts(o) && cost !== null ? '' : ' is-empty'}">${canSeeCosts(o) && cost !== null ? fmt(cost) : dash}</td>
@@ -4711,7 +4715,7 @@ function docTitle(order) {
         <td data-label="صافي الربح" class="num c-money c-cost c-profit is-empty">${dash}</td>`}
         ${canAny('commission.view_own', 'commission.view_all') ? `<td data-label="العمولة" class="num c-money c-comm${canSeeComm(o) && comm !== null ? '' : ' is-empty'}">${canSeeComm(o) && comm !== null ? `<span class="comm-amt">${fmt(comm)}</span>` + commPayBadge(o, comm) : dash}</td>` : ''}
         <td data-label="المدفوع" class="num c-money c-paid">${fmt(o.paid)}</td>
-        <td data-label="المتبقي" class="num c-money c-rem ${rem > 0.004 && o.status !== 'quote' ? 'warn-num' : ''}">${fmt(rem)}</td>
+        <td data-label="المتبقي" class="num c-money c-rem ${rem > 0.004 && isSale(o) ? 'warn-num' : ''}${o.status === 'cancelled' ? ' is-empty' : ''}">${o.status === 'cancelled' ? `<span class="hint" title="طلب ملغى — لا مبلغ مستحق">—</span>` : fmt(rem)}</td>
         <td data-label="التوصيل" class="c-deliv ${late ? 'late' : ''}${o.deliveryDate ? '' : ' no-date'}"><span class="num">${o.deliveryDate ? esc(fmtDate(o.deliveryDate)) : '—'}</span>${late ? '<span class="late-tag">متأخر</span>' : ''}</td>
         <td data-label="الحالة" class="c-status"><label class="status-chip sm" data-status="${st}"><i class="status-dot"></i><select data-st="${oid}" aria-label="حالة الطلب ${esc(o.number || '')}" ${canEditOrder(o) ? '' : 'disabled title="الطلب لموظف آخر"'}>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select><svg class="status-caret"><use href="#i-chevron-down"/></svg></label></td>
         <td class="row-actions"><span class="ra">

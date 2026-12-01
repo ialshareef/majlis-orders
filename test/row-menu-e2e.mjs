@@ -32,9 +32,9 @@ const ord = (id, number, by, byName, rates, extra = {}) => {
   return { id, number, status: d.status, customer_name: d.customer.name, created_by: by, created_at: at, updated_at: at, data: JSON.stringify(d) };
 };
 const now = new Date().toISOString();
-const orders = Array.from({ length: 8 }, (_, i) => {
+const orders = Array.from({ length: 10 }, (_, i) => {
   const id = 'o' + i, number = 1001 + i;
-  const od = { id, number, status: i % 2 ? 'delivered' : 'in_progress', createdBy: '1', createdByName: 'المالك', createdAt: now, updatedAt: now,
+  const od = { id, number, status: i === 8 ? 'quote' : i === 9 ? 'cancelled' : i % 2 ? 'delivered' : 'in_progress', createdBy: '1', createdByName: 'المالك', createdAt: now, updatedAt: now,
     customer: { name: 'عميل ' + (i + 1), phone: '05000000' + (10 + i) }, design: { walls: [], pieces: [] }, lines: [],
     manualRows: [{ name: 'مجلس', qty: 1, unit: 'خدمة', price: 1000 + i }], subtotal: 1000 + i, discount: 0, vat: { enabled: false, rate: 15 }, vatRate: 0, total: 1000 + i, paid: 0, remaining: 1000 + i, payments: [] };
   return { id, number, status: od.status, customer_name: od.customer.name, created_by: '1', created_at: now, updated_at: now, data: JSON.stringify(od) };
@@ -42,7 +42,7 @@ const orders = Array.from({ length: 8 }, (_, i) => {
 const env = envWith({
   users: [U('1', 'owner', 'المالك', 'admin', { rate: 10 })],
   sessions: [], orders, counters: [{ key: 'order_no', value: 1010 }], items: [],
-  settings: [{ id: 1, data: JSON.stringify({ sellerRate: 10, vatEnabled: false }), updated_at: past }],
+  settings: [{ id: 1, data: JSON.stringify({ sellerRate: 10, vatEnabled: false, commBase: 'total' }), updated_at: past }],
 });
 for (const t of ['customer_designs', 'permission_audit', 'activity', 'expenses', 'user_permissions']) env.DB.tables.set(t, []);
 env.ADMIN_INIT_PASSWORD = '';
@@ -161,7 +161,22 @@ try {
   ok(res.n === 0 && res.rect[0] >= 0 && res.rect[0] + res.rect[2] <= res.vw, 'قائمة الإجراءات فوق كل الصفوف: لا يغطيها زر «فتح» ولا تُقص', res);
   await page.keyboard.press('Escape'); await sleep(200);
   ok(!(await page.evaluate(() => document.querySelector('.rmenu-host-open'))), 'إغلاق القائمة يعيد الخلية لطبقتها');
+  // عرض سعر وطلب ملغى: لا عمولة «لم تُصرف»، والملغى بلا متبقٍ مستحق، ولا شارة «عرض سعر» مكررة
+  const rows = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#ordersTable tbody tr')].map((tr) => [tr.querySelector('.c-no b').textContent.trim(), {
+    comm: (tr.querySelector('.c-comm') || {}).innerText || '', rem: tr.querySelector('.c-rem').innerText.trim(), noBadge: !tr.querySelector('.c-no .badge.st-quote') }])));
+  ok(!/لم تُصرف/.test(rows['#1009'].comm) && !/لم تُصرف/.test(rows['#1010'].comm) && /لم تُصرف/.test(rows['#1001'].comm), 'العمولة للمبيعات فقط: لا «لم تُصرف» لعرض السعر ولا للملغى', rows);
+  ok(rows['#1010'].rem === '—' && rows['#1009'].noBadge, 'الملغى بلا متبقٍ مستحق (—)، وعرض السعر بلا شارة مكررة', { c: rows['#1010'], q: rows['#1009'] });
   await page.browserContext().close();
+  // متصفح بالعربية: خانة التاريخ باتجاهها الطبيعي (كانت أسماء «يوم/شهر/سنة» تنقلب)
+  const ctx2 = await browser.createBrowserContext();
+  const p2 = await ctx2.newPage();
+  await p2.evaluateOnNewDocument(() => { Object.defineProperty(navigator, 'language', { get: () => 'ar-SA' }); Object.defineProperty(navigator, 'languages', { get: () => ['ar-SA', 'ar'] }); });
+  await p2.goto(origin + '/index.html', { waitUntil: 'domcontentloaded' }); await sleep(1500);
+  // Chrome يفرض اتجاه خانة التاريخ من لغة المتصفح نفسه (المتصفح هنا إنجليزي)، فنتحقق أن القاعدة تنطبق على الخانة
+  const dir = await p2.evaluate(() => ({ cls: document.documentElement.classList.contains('rtl-locale'), rule: document.getElementById('ordFrom').matches('.rtl-locale input[type="date"]'),
+    css: [...document.styleSheets].some((sh) => { try { return [...sh.cssRules].some((r) => r.selectorText && r.selectorText.includes('.rtl-locale input[type="date"]') && r.style.direction === 'rtl'); } catch (_) { return false; } }) }));
+  ok(dir.cls && dir.rule && dir.css, 'متصفح عربي: خانات التاريخ من اليمين (لا تنقلب أسماء الحقول)', dir);
+  await ctx2.close();
 } catch (e) {
   fail++; console.log('FAIL  استثناء: ' + (e && e.stack || e));
 } finally {

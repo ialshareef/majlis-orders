@@ -130,6 +130,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   direction: ltr;
   text-align: right;
 }
+/* متصفح عربي: خانة التاريخ باتجاهها الطبيعي (أسماء الحقول العربية لا تنقلب) */
+.rtl-locale input[type="date"], .rtl-locale .fld input[type="date"] { direction: rtl; text-align: right; }
 /* تاريخ أو رقم لا يُكسر عند الشرطة أو الفاصلة حين يلتف السطر */
 .nowrap { white-space: nowrap; }
 /* تاريخ أو رقم معزول الاتجاه داخل جملة عربية (فترات التقارير وذكاء الأعمال) يبقى قطعة واحدة */
