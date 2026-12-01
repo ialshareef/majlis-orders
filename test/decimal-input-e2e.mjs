@@ -175,6 +175,38 @@ try {
   await sleep(600);
   const tot3 = await page.evaluate(() => document.querySelector('.price-total b') ? document.querySelector('.price-total b').textContent : '');
   ok(/399\.75/.test(tot3), 'سعر الوحدة 399.75 يُحفظ بكسوره', tot3);
+  // زر «إضافة صنف» العائم: ظاهر مع الأصناف، ويضيف سطراً
+  const barShown = await page.evaluate(() => !document.getElementById('priceAddBar').hidden);
+  const n0 = await page.evaluate(() => document.querySelectorAll('#priceTable input[data-k="name"]').length);
+  await page.evaluate(() => document.getElementById('btnAddManualSticky').click()); await sleep(600);
+  const n1 = await page.evaluate(() => document.querySelectorAll('#priceTable input[data-k="name"]').length);
+  ok(barShown && n1 === n0 + 1, 'زر «إضافة صنف» العائم ظاهر ويضيف سطراً', { barShown, n0, n1 });
+  // سعر الصنف الجديد «0»: يُحدَّد عند الضغط فتستبدله الكتابة (لا «0250»)، والإجمالي يتحدث أثناء الكتابة
+  const pKey = await page.evaluate(() => [...document.querySelectorAll('input[data-price^="manual:"]')].pop().dataset.price);
+  const PS = `input[data-price="${pKey}"]`;
+  const pSel = await page.evaluate((q) => document.querySelector(q).value, PS);
+  // جولة الترحيب تغطي الشاشة في بيئة الاختبار: تُغلق قبل اللمس
+  for (let k = 0; k < 3 && await page.evaluate(() => !!document.querySelector('.hj-dim')); k++) { await page.keyboard.press('Escape'); await sleep(300); }
+  await page.evaluate((q) => document.querySelector(q).scrollIntoView({ block: 'center' }), PS); await sleep(300);
+  await page.click(PS); await sleep(400);
+  await page.keyboard.type('250', { delay: 60 }); await sleep(300);
+  const pv = await page.evaluate((q) => { const i = document.querySelector(q); return { v: i.value, tot: i.closest('tr').querySelector('.price-total b').textContent, focused: document.activeElement === i }; }, PS);
+  ok(pSel === '0' && pv.v === '250' && /250\.00/.test(pv.tot) && pv.focused, 'سعر صنف جديد: «250» لا «0250»، والإجمالي 250.00 أثناء الكتابة', { pSel, pv });
+  // كتابة اسم الصنف ثم لمس سعره: إعادة الرسم لا تُسقط التركيز (كان الكيبورد يُغلق)
+  await page.evaluate((q) => document.querySelector(q).scrollIntoView({ block: 'center' }), PS); await sleep(200);
+  await page.click(`input[data-m="${pKey.split(':')[1]}"][data-k="name"]`); await page.keyboard.type('طاولة', { delay: 40 });
+  await page.click(PS); await sleep(400);
+  const kf = await page.evaluate((q) => ({ same: document.activeElement === document.querySelector(q), name: document.querySelector(q).closest('tr').querySelector('[data-k="name"]').value }), PS);
+  ok(kf.same && kf.name === 'طاولة', 'اسم الصنف ثم لمس السعر: يبقى التركيز في خانة السعر بعد إعادة الرسم', kf);
+  // اقتراحات العميل: قائمة صلبة تحت الحقل، والاختيار يملأ الجوال
+  await page.evaluate(() => document.querySelector('#stepNav a[data-stage="customer"]').click()); await sleep(600);
+  await page.evaluate(() => { const i = document.getElementById('custName'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('custPhone').value = ''; });
+  await page.focus('#custName'); await page.keyboard.type('عميل', { delay: 60 }); await sleep(400);
+  const sg = await page.evaluate(() => { const b = document.querySelector('.cust-sug'); return b && !b.hidden ? { t: b.innerText, bg: getComputedStyle(b).backgroundColor } : null; });
+  ok(sg && /عميل الكسور/.test(sg.t) && !/rgba\(0, 0, 0, 0\)|transparent/.test(sg.bg), 'اقتراحات اسم العميل: قائمة بخلفية صلبة', sg);
+  await page.evaluate(() => document.querySelector('.cust-sug [data-sg="0"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await sleep(400);
+  const filled = await page.evaluate(() => [document.getElementById('custName').value, document.getElementById('custPhone').value]);
+  ok(filled[0] === 'عميل الكسور' && filled[1] === '0500000001', 'اختيار الاقتراح يملأ الاسم والجوال', filled);
   await page.browserContext().close();
 } catch (e) {
   fail++; console.log('FAIL  استثناء: ' + (e && e.stack || e));

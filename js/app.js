@@ -2552,10 +2552,29 @@ function canEditOrder(o) {
     };
   }
 
+  /** إعادة رسم جدول التسعير مع إبقاء التركيز في الخانة نفسها: الخروج من خانة (change) يعيد الرسم،
+      فكانت الخانة التي ضغطها المستخدم بعدها تُستبدل ويُغلق الكيبورد — نعيد التركيز لمثيلتها الجديدة */
+  function renderPricingKeepFocus() {
+    const a = document.activeElement, tb = $('#priceTable tbody');
+    let sel = null, start = null, end = null;
+    if (a && tb && tb.contains(a)) {
+      sel = a.dataset.price !== undefined ? `input[data-price="${CSS.escape(a.dataset.price)}"]`
+        : a.dataset.m !== undefined ? `[data-m="${CSS.escape(a.dataset.m)}"][data-k="${CSS.escape(a.dataset.k || '')}"]`
+        : a.dataset.accqty !== undefined ? `input[data-accqty="${CSS.escape(a.dataset.accqty)}"]` : null;
+      try { start = a.selectionStart; end = a.selectionEnd; } catch (_) { /* */ }
+    }
+    renderPricing();
+    if (!sel) return;
+    const n = $('#priceTable tbody').querySelector(sel);
+    if (!n) return;
+    n.focus({ preventScroll: true });
+    try { if (start !== null) n.setSelectionRange(start, end); } catch (_) { /* */ }
+  }
   function renderPricing() {
     const { lines, subtotal, vatEnabled, vatRate, vatAmount, discount, total } = computeLines(cur);
     try { renderEstimate(); } catch (_) { /* التقدير لا يعطّل التسعير */ }
     const tb = $('#priceTable tbody');
+    { const bar = $('#priceAddBar'); if (bar) bar.hidden = !lines.length || readOnly; }
     if (!lines.length) {
       // حالة فارغة تخصّ التسعير نفسه: عنوان صريح وإجراءان، بلا تعليمات مرحلة التصميم
       tb.innerHTML = `<tr><td colspan="8" class="empty">
@@ -2621,13 +2640,21 @@ function canEditOrder(o) {
     $('#vatRow').style.opacity = vatEnabled ? '' : '.6';
     cur.total = total;
 
+    // إجمالي السطر يتحدث أثناء الكتابة (الحفظ وإعادة الحساب الكامل عند الخروج من الخانة)
+    $$('input[data-price]', tb).forEach((inp) => inp.addEventListener('input', () => {
+      const tr = inp.closest('tr'), q = tr && tr.querySelector('[data-k="qty"], input[data-accqty]');
+      const line = lines.find((l) => l.key === inp.dataset.price);
+      const qty = q ? num(q.value) : (line ? num(line.qty) : 0);
+      const cell = tr && tr.querySelector('.price-total b');
+      if (cell) cell.textContent = fmt(money(qty * Math.max(0, num(latinDigits(inp.value)))));
+    }));
     $$('input[data-price]', tb).forEach((inp) => inp.addEventListener('change', () => {
       const key = inp.dataset.price;
       const v = Math.max(0, money(inp.value));
       if (key.startsWith('manual:')) cur.manualRows[+key.split(':')[1]].price = v;
       else cur.priceOverrides[key] = v;
       // إعادة الرسم بعد انتهاء الحدث: «change» عند Enter يأتي والخانة مركّزة، وحذفها أثناءه يرمي خطأ في المتصفح
-      setDirty(true); setTimeout(renderPricing, 0);
+      setDirty(true); setTimeout(renderPricingKeepFocus, 0);
     }));
     $$('input[data-accqty]', tb).forEach((inp) => inp.addEventListener('change', () => {
       const it = getItem(inp.dataset.accqty);
@@ -2649,7 +2676,8 @@ function canEditOrder(o) {
       const r = cur.manualRows[+el.dataset.m];
       if (!r) return;
       r[el.dataset.k] = el.dataset.k === 'qty' ? Math.max(0, num(el.value)) : el.value;
-      setDirty(true); renderPricing();
+      // بعد انتقال التركيز للخانة التالية، ثم نعيده إليها بعد الرسم
+      setDirty(true); setTimeout(renderPricingKeepFocus, 0);
     }));
     $$('button[data-mdel]', tb).forEach((b) => b.addEventListener('click', () => {
       const r = cur.manualRows[+b.dataset.mdel];
@@ -2678,13 +2706,14 @@ function canEditOrder(o) {
     }
   }
 
+  $('#btnAddManualSticky').addEventListener('click', () => $('#btnAddManual').click());
   $('#btnAddManual').addEventListener('click', () => {
     // المعرّف يربط السطر بتكلفته على الخادم حتى لو تغيّر ترتيب الأسطر
     cur.manualRows.push({ id: Store.uid(), name: '', qty: 1, price: 0, unit: 'قطعة' });
     setDirty(true);
     renderPricing();
     const inputs = $$('#priceTable input[data-k="name"]');
-    if (inputs.length) inputs[inputs.length - 1].focus();
+    if (inputs.length) { const last = inputs[inputs.length - 1]; last.focus(); last.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   });
 
   /* --- ضريبة القيمة المضافة --- */
@@ -2811,11 +2840,41 @@ function canEditOrder(o) {
     return m;
   }
   /** قوائم الإكمال التلقائي لاسم العميل وجواله */
+  let custSugList = [];
   function renderCustomerSuggestions() {
-    const list = [...customersIndex().values()].sort((a, b) => b.last.localeCompare(a.last)).slice(0, 300);
-    $('#custNameList').innerHTML = list.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join('');
-    $('#custPhoneList').innerHTML = list.filter((c) => c.phone).map((c) => `<option value="${esc(c.phone)}">${esc(c.name)}</option>`).join('');
+    custSugList = [...customersIndex().values()].sort((a, b) => b.last.localeCompare(a.last)).slice(0, 300);
   }
+  /* قائمة اقتراحات خاصة تحت الحقل (خلفية صلبة، بلا شفافية): datalist على أندرويد كانت تظهر شفافة فوق النص
+     فلا تُقرأ. الاختيار يملأ الاسم والجوال ثم يُكمل بقية بيانات العميل السابق. */
+  function attachCustSuggest(input, by) {
+    const box = document.createElement('div');
+    box.className = 'cust-sug'; box.hidden = true; box.setAttribute('role', 'listbox');
+    input.closest('.fld-body').appendChild(box);
+    const norm = (s) => latinDigits(String(s || '')).trim().toLowerCase();
+    const show = () => {
+      const q = norm(input.value);
+      if (q.length < (by === 'phone' ? 3 : 2)) { box.hidden = true; return; }
+      const hits = custSugList.filter((c) => by === 'phone' ? norm(c.phone).replace(/\D/g, '').includes(q.replace(/\D/g, '')) : norm(c.name).includes(q))
+        .filter((c) => (by === 'phone' ? c.phone : c.name) && norm(by === 'phone' ? c.phone : c.name) !== q).slice(0, 6);
+      if (!hits.length) { box.hidden = true; return; }
+      box.innerHTML = hits.map((c, i) => `<button type="button" role="option" data-sg="${i}"><b>${esc(c.name || '—')}</b><small class="num">${esc(c.phone || '')}</small></button>`).join('');
+      box.hidden = false;
+      $$('[data-sg]', box).forEach((btn) => btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const c = hits[+btn.dataset.sg];
+        cur.customer.name = c.name || cur.customer.name; $('#custName').value = cur.customer.name || '';
+        if (c.phone) { cur.customer.phone = c.phone; $('#custPhone').value = c.phone; setFieldError($('#custPhone'), ''); }
+        setDirty(true); box.hidden = true;
+        suggestKnownCustomer(c.phone ? 'phone' : 'name');
+      }));
+    };
+    input.addEventListener('input', show);
+    input.addEventListener('focus', show);
+    input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 150));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') box.hidden = true; });
+  }
+  attachCustSuggest($('#custName'), 'name');
+  attachCustSuggest($('#custPhone'), 'phone');
   /** عميل سابق: تُكمل بياناته الناقصة ويُعرض ملخّص تاريخه معه */
   function suggestKnownCustomer(by) {
     const known = $('#custKnown');
@@ -10527,7 +10586,8 @@ async function exportExpensesXlsx() {
   document.addEventListener('input', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLInputElement) || el.type !== 'text' || !el.matches('input[inputmode="decimal"], input[inputmode="numeric"], input.num')) return;
-    const v = el.value, nv = v.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 1776).replace(/[٫]/g, '.');
+    const v = el.value, nv = v.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 1776).replace(/[٫]/g, '.')
+      .replace(/^0+(?=\d)/, '');   // «0250» ← «250» (ولا تمس «0.5»)
     if (nv === v) return;
     const pos = el.selectionStart;
     el.value = nv;
@@ -10539,6 +10599,8 @@ async function exportExpensesXlsx() {
   function caretToEnd(el) {
     const v = el.value;
     if (!v) return;
+    // قيمة صفرية افتراضية: تُحدَّد كلها فيستبدلها أول رقم يُكتب
+    if (/^0+([.,]0+)?$/.test(String(v).trim()) && el.type !== 'number') { try { el.setSelectionRange(0, v.length); } catch (_) { /* */ } return; }
     /* خانات type=number لا تدعم setSelectionRange؛ إعادة كتابة القيمة تنقل المؤشر إلى النهاية. */
     if (el.type === 'number') { el.value = ''; el.value = v; return; }
     try { el.setSelectionRange(v.length, v.length); } catch (_) { /* نوع لا يدعم تحديد النص */ }

@@ -496,6 +496,7 @@
                   <thead><tr><th class="c-idx">#</th><th>الصنف</th><th>الفئة</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th class="ta-end">الإجمالي</th><th><span class="sr-only">إجراءات</span></th></tr></thead>
                   <tbody></tbody>
                 </table>
+                <div class="price-add-bar" id="priceAddBar" hidden><button type="button" class="btn primary" id="btnAddManualSticky"><svg><use href="#i-plus"/></svg> إضافة صنف</button></div>
               </div>
               <p class="hint">الضريبة تُحسب على مجموع الأصناف. الأسعار تُثبَّت داخل الطلب عند الحفظ.</p>
             </div>
@@ -524,14 +525,12 @@
             <div class="fields">
               <label class="fld wide">
                 <svg><use href="#i-user"/></svg>
-                <span class="fld-body"><b>اسم العميل <span class="req" aria-hidden="true">*</span></b><input id="custName" placeholder="الاسم الكامل" aria-required="true" list="custNameList" autocomplete="off" enterkeyhint="next"></span>
+                <span class="fld-body"><b>اسم العميل <span class="req" aria-hidden="true">*</span></b><input id="custName" placeholder="الاسم الكامل" aria-required="true" autocomplete="off" enterkeyhint="next"></span>
               </label>
               <label class="fld">
                 <svg><use href="#i-phone"/></svg>
-                <span class="fld-body"><b>رقم الجوال</b><input id="custPhone" type="tel" inputmode="tel" placeholder="05xxxxxxxx" list="custPhoneList" autocomplete="off"></span>
+                <span class="fld-body"><b>رقم الجوال</b><input id="custPhone" type="tel" inputmode="tel" placeholder="05xxxxxxxx" autocomplete="off"></span>
               </label>
-              <datalist id="custNameList"></datalist>
-              <datalist id="custPhoneList"></datalist>
               <label class="fld" title="تاريخ التوصيل المتوقع">
                 <svg><use href="#i-calendar"/></svg>
                 <span class="fld-body"><b>تاريخ التوصيل المتوقع</b><input id="deliveryDate" type="date"><small id="deliveryEcho"></small></span>
