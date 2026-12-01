@@ -452,13 +452,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.42';
-// بصمة asalh-najd-1.1.42.apk (إصدار GitHub v1.1.42، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
-// versionName 1.1.42 وversionCode 10142، ونفس شهادة توقيع 1.1.41).
-const UPDATE_FALLBACK_SHA256 = '2b998b4ab120862cf016d69e057aacf36118ed646011fefdca04d9980d520e25';
+const UPDATE_FALLBACK_VERSION = '1.1.43';
+// بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
+// versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
+const UPDATE_FALLBACK_SHA256 = '2a456d6797cf2568fbea641b488e88000d81cdb837f0757e3d132ced01934b2e';
 const UPDATE_FALLBACK_NOTES = [
-  'خانات الأرقام: أول لمسة تحدد القيمة فتستبدلها الكتابة (الكمية 1 ثم 5 = 5 لا 15)',
-  'زر «إضافة صنف» العائم يختفي أثناء الكتابة فلا يغطي الخانات',
+  'قائمة «إجراءات» على الحاسب تظهر كاملة فوق الصفوف، وخانات التاريخ لا تنقلب حروفها',
+  'قائمة الطلبات: لا عمولة لعرض السعر والملغى، والملغى بلا متبقٍ مستحق',
 ];
 
 function versionCodeOfName(v) {
