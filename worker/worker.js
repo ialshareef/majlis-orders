@@ -452,13 +452,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.40';
-// بصمة asalh-najd-1.1.40.apk (إصدار GitHub v1.1.40، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
-// versionName 1.1.40 وversionCode 10140، ونفس شهادة توقيع 1.1.39).
-const UPDATE_FALLBACK_SHA256 = 'd9df77ed92f0077b6e838e4f7233eaae193be1d3ed3c8dec56e2d2d127cb561f';
+const UPDATE_FALLBACK_VERSION = '1.1.41';
+// بصمة asalh-najd-1.1.41.apk (إصدار GitHub v1.1.41، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
+// versionName 1.1.41 وversionCode 10141، ونفس شهادة توقيع 1.1.40).
+const UPDATE_FALLBACK_SHA256 = '6d4ef6f4955b7044a21a181443ed356b2f0397601236bdd3de8897800acf2c57';
 const UPDATE_FALLBACK_NOTES = [
-  'أعمال الموردين والمصانع على الطلب: الاتفاق والدفعات المقدمة والمؤخرة، وتدخل تكاليف الطلب مباشرة',
-  'لوحة «مستحقات الموردين والمصانع» في المشتريات: المتبقي لكل مورد على كل الطلبات',
+  'التسعير: زر «إضافة صنف» عائم في المتناول، والكيبورد لا يُغلق عند الانتقال بين الخانات، والصفر يُستبدل بالكتابة',
+  'اقتراحات اسم العميل وجواله صارت قائمة واضحة تحت الحقل',
 ];
 
 function versionCodeOfName(v) {
