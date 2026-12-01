@@ -452,13 +452,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.41';
-// بصمة asalh-najd-1.1.41.apk (إصدار GitHub v1.1.41، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
-// versionName 1.1.41 وversionCode 10141، ونفس شهادة توقيع 1.1.40).
-const UPDATE_FALLBACK_SHA256 = '6d4ef6f4955b7044a21a181443ed356b2f0397601236bdd3de8897800acf2c57';
+const UPDATE_FALLBACK_VERSION = '1.1.42';
+// بصمة asalh-najd-1.1.42.apk (إصدار GitHub v1.1.42، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
+// versionName 1.1.42 وversionCode 10142، ونفس شهادة توقيع 1.1.41).
+const UPDATE_FALLBACK_SHA256 = '2b998b4ab120862cf016d69e057aacf36118ed646011fefdca04d9980d520e25';
 const UPDATE_FALLBACK_NOTES = [
-  'التسعير: زر «إضافة صنف» عائم في المتناول، والكيبورد لا يُغلق عند الانتقال بين الخانات، والصفر يُستبدل بالكتابة',
-  'اقتراحات اسم العميل وجواله صارت قائمة واضحة تحت الحقل',
+  'خانات الأرقام: أول لمسة تحدد القيمة فتستبدلها الكتابة (الكمية 1 ثم 5 = 5 لا 15)',
+  'زر «إضافة صنف» العائم يختفي أثناء الكتابة فلا يغطي الخانات',
 ];
 
 function versionCodeOfName(v) {
