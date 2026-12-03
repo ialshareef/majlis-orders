@@ -453,13 +453,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.44';
+const UPDATE_FALLBACK_VERSION = '1.1.45';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'b46f241b1455ad22570f21432a3ba9622ac1e920b463b5c32edf8cfd28c749e7';
+const UPDATE_FALLBACK_SHA256 = 'a2bbfbc96ad2fbc89ced4122a903a9e91f1331bfd00134870965b248923aad6a';
 const UPDATE_FALLBACK_NOTES = [
-  'التسعير: السعر والكمية يُسجَّلان أثناء الكتابة، والملخص والمتبقي يتحدثان فوراً',
-  'زر «إضافة صنف» في نهاية قائمة الأصناف بدل الزر العائم',
+  'إشعارات واتساب: التنبيهات مجمّعة باليوم، وتجاهل تنبيهات الأيام السابقة دفعة واحدة',
+  'التسعير: الملخص يتحدث أثناء الكتابة، و«إضافة صنف» في نهاية القائمة',
 ];
 
 function versionCodeOfName(v) {
