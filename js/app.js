@@ -7049,11 +7049,28 @@ function docTitle(order) {
     const active = st.recipients.filter((r) => r.active);
     const list = wa.events.filter((e) => wa.showHandled || e.status === 'pending');
     const canSend = can(WA_P.send);
+    // التجميع باليوم (اليوم / أمس / التاريخ): تراكم التنبيهات القديمة يُرى ويُتجاهل دفعة واحدة
+    const dayOf = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-CA'); };
+    const today = dayOf(new Date().toISOString()), yest = dayOf(new Date(Date.now() - 864e5).toISOString());
+    const dayLabel = (k) => k === today ? 'اليوم' : k === yest ? 'أمس' : fmtDate(k);
+    const days = [];
+    list.forEach((e) => { const k = dayOf(e.created_at); let g = days[days.length - 1]; if (!g || g.k !== k) { g = { k, items: [] }; days.push(g); } g.items.push(e); });
+    const pendingAll = wa.events.filter((e) => e.status === 'pending');
+    const oldPending = pendingAll.filter((e) => dayOf(e.created_at) !== today);
+    const todayPending = pendingAll.length - oldPending.length;
+    const rowHtml = (e) => `
+          <li class="wa-row"><div class="wa-row-main">${waTypeChip(e.type)} <span class="wa-desc">${esc(WA.describe(e))}</span>
+            <span class="sub"><bdi>${esc(fmtDateTimeUi(e.created_at))}</bdi>${e.created_by_name ? ' • ' + esc(e.created_by_name) : ''}${e.status !== 'pending' ? ' • ' + (e.status === 'done' ? 'تمت معالجته' : 'تم تجاهله') : ''}</span></div>
+            ${canSend ? `<span class="ra"><button class="btn small primary" data-wasend="${esc(e.id)}">${icon('whatsapp')} إرسال</button>
+              ${e.status === 'pending' ? `<button class="btn small ghost" data-wadismiss="${esc(e.id)}" title="إخفاء التنبيه دون إرسال">تجاهل</button>` : ''}</span>` : ''}</li>`;
     $('#waPanelSend').innerHTML = `
       <div class="stats-row">
-        <div class="stat"><span>تنبيهات بانتظار الإرسال</span><b>${wa.events.filter((e) => e.status === 'pending').length}</b></div>
-        <div class="stat"><span>المستلمون النشطون</span><b>${active.length}</b><small>من ${st.recipients.length} / ${st.max}</small></div>
+        <div class="stat"><span>تنبيهات بانتظار الإرسال</span><b>${pendingAll.length}</b><small>${todayPending ? `اليوم ${todayPending}` : 'لا جديد اليوم'}${oldPending.length ? ` • أقدم ${oldPending.length}` : ''}</small></div>
+        <div class="stat"><span>المستلمون النشطون</span><b>${active.length}</b><small>${st.recipients.length} مسجّل • الحد الأقصى ${st.max}</small></div>
       </div>
+      ${canSend && oldPending.length ? `<div class="card wa-callout wa-old">${icon('info')}<div><b>${oldPending.length} تنبيه من أيام سابقة لم يُرسل.</b>
+        <p>غالباً لم تعد مفيدة. تجاهلها دفعة واحدة ليبقى أمامك تنبيهات اليوم فقط (لا يُحذف شيء: تظهر عند «عرض المعالجة أيضاً»).</p>
+        <button class="btn small" id="waDismissOld">تجاهل تنبيهات الأيام السابقة (${oldPending.length})</button></div></div>` : ''}
       ${!st.recipients.length ? `<div class="card wa-callout">${icon('info')}<div><b>لا يوجد مستلمون بعد.</b><p>${can(WA_P.manage) ? 'أضف المستلمين من تبويب «المستلمون» وحدد لكل منهم التنبيهات التي تصله.' : 'اطلب من المدير إضافة المستلمين.'} لا يُنشأ تنبيه لحدث ليس له مستلم نشط.</p></div></div>` : ''}
       ${wa.openSends.length && canSend ? `<div class="card"><h3 class="wa-h">جلسات إرسال لم تكتمل</h3><ul class="wa-list">${wa.openSends.map((s) => `
         <li class="wa-row"><div class="wa-row-main">${waTypeChip(s.event_type)}${s.order_number ? ` <b class="num">#${esc(s.order_number)}</b>` : ''}
@@ -7062,11 +7079,10 @@ function docTitle(order) {
       <div class="card">
         <div class="wa-h-row"><h3 class="wa-h">${wa.showHandled ? 'كل التنبيهات الأخيرة' : 'تنبيهات جاهزة للإرسال'}</h3>
           <label class="check"><input type="checkbox" id="waShowHandled"${wa.showHandled ? ' checked' : ''}> عرض المعالجة أيضاً</label></div>
-        ${list.length ? `<ul class="wa-list">${list.map((e) => `
-          <li class="wa-row"><div class="wa-row-main">${waTypeChip(e.type)} <span class="wa-desc">${esc(WA.describe(e))}</span>
-            <span class="sub"><bdi>${esc(fmtDateTimeUi(e.created_at))}</bdi>${e.created_by_name ? ' • ' + esc(e.created_by_name) : ''}${e.status !== 'pending' ? ' • ' + (e.status === 'done' ? 'تمت معالجته' : 'تم تجاهله') : ''}</span></div>
-            ${canSend ? `<span class="ra"><button class="btn small primary" data-wasend="${esc(e.id)}">${icon('whatsapp')} إرسال</button>
-              ${e.status === 'pending' ? `<button class="btn small ghost" data-wadismiss="${esc(e.id)}" title="إخفاء التنبيه دون إرسال">تجاهل</button>` : ''}</span>` : ''}</li>`).join('')}</ul>`
+        ${list.length ? days.map((g) => { const pend = g.items.filter((e) => e.status === 'pending').length; return `
+          <div class="wa-day"><h4>${esc(dayLabel(g.k))} <span class="hint">${g.items.length}</span></h4>
+            ${canSend && pend > 1 ? `<button class="btn small ghost" data-wadismissday="${esc(g.k)}">تجاهل تنبيهات هذا اليوم (${pend})</button>` : ''}</div>
+          <ul class="wa-list">${g.items.map(rowHtml).join('')}</ul>`; }).join('')
         : `<p class="empty">${wa.showHandled ? 'لا توجد تنبيهات بعد.' : 'لا توجد تنبيهات بانتظار الإرسال. تظهر هنا تلقائياً بعد حفظ طلب جديد أو دفعة أو مصروف أو تغيير حالة.'}</p>`}
       </div>`;
     const P = $('#waPanelSend');
@@ -7078,6 +7094,20 @@ function docTitle(order) {
       await waLoad(true); waRenderSendTab(); toast('تم تجاهل التنبيه', 'info');
     }));
     $$('[data-waresume]', P).forEach((b) => b.addEventListener('click', () => waResume(b.dataset.waresume)));
+    const bulk = async (ids, what) => {
+      if (!ids.length) return;
+      if (!(await confirmDlg('تجاهل التنبيهات', `تجاهل ${ids.length} تنبيه ${what} دون إرسال؟ تبقى ظاهرة عند «عرض المعالجة أيضاً».`, 'تجاهل'))) return;
+      let r;
+      try { r = await Store.api('POST', '/api/wa/events-dismiss', { ids }); }
+      catch (ex) { toast(humanError(ex && ex.message, 'تعذّر تحديث التنبيهات.'), true); return; }
+      await waLoad(true); waRenderSendTab(); toast(`تم تجاهل ${(r && r.dismissed) || 0} تنبيه`, 'info');
+    };
+    const od = $('#waDismissOld', P);
+    if (od) od.addEventListener('click', () => bulk(oldPending.map((e) => e.id), 'من الأيام السابقة'));
+    $$('[data-wadismissday]', P).forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.wadismissday;
+      bulk(pendingAll.filter((e) => dayOf(e.created_at) === k).map((e) => e.id), `من ${dayLabel(k)}`);
+    }));
   }
 
   /* ---- التبويب 2: المستلمون (20 كحد أقصى) ---- */

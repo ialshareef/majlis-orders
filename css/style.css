@@ -4120,3 +4120,10 @@ input[data-est="1"] { background: var(--warn-soft); }
 /* خلية القائمة المفتوحة فوق كل خلايا الصفوف الأخرى (العمود الثابت يجعل لكل خلية طبقتها) */
 .rmenu-host-open, .table td.row-actions.rmenu-host-open, td.rmenu-host-open { position: relative; z-index: 60 !important; }
 @media (min-width: 961px) { .table-wrap > .table td.row-actions.rmenu-host-open { position: sticky; } }
+
+/* تنبيهات واتساب مجمّعة باليوم مع تجاهل جماعي */
+.wa-day { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 14px 0 2px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.wa-day:first-of-type { margin-top: 4px; }
+.wa-day h4 { margin: 0; font-size: .95rem; display: flex; align-items: center; gap: 8px; }
+.wa-old { align-items: flex-start; }
+.wa-old .btn { margin-top: 8px; }

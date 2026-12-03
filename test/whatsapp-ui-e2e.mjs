@@ -458,6 +458,26 @@ ok(sdMsg.ev.join() === '' && !/سلطان|1,200|350\.00/.test(sdMsg.v) && /\{ord
   ok(await R.evaluate(() => document.getElementById('waNudge').hidden), 'resume-fix: «لاحقاً» يخفيها');
 }
 
+/* ---------------- تراكم تنبيهات أيام سابقة: تجميع باليوم وتجاهل جماعي ---------------- */
+{
+  const old = new Date(Date.now() - 3 * 864e5).toISOString();
+  for (const id of ['old-1', 'old-2', 'old-3']) DB.db.prepare("INSERT INTO wa_events (id, type, order_id, order_number, ref_id, data, status, created_by, created_by_name, created_at) VALUES (?, 'order_created', 'o-ui', NULL, NULL, '{}', 'pending', 'u-own', 'المالك', ?)").run(id, old);
+  const { page: B } = await loginPage('owner');
+  await B.evaluate(() => document.querySelector('#mainNav [data-page="whatsapp"]').click());
+  await B.waitForSelector('#page-whatsapp.active');
+  await B.evaluate(() => document.querySelector('#waTabs [data-watab="send"]').click());
+  await B.waitForSelector('#waDismissOld', { timeout: 10000 });
+  const t1 = await txt(B, '#waPanelSend');
+  await shot(B, 'desktop-old-alerts');
+  ok(/3 تنبيه من أيام سابقة/.test(t1) && /أقدم 3/.test(t1) && (await B.evaluate(() => document.querySelectorAll('#waPanelSend .wa-day').length)) >= 1 && !/من \d+ \/ \d+/.test(t1), 'bulk-ui: تنبيه بالتراكم القديم، وتجميع باليوم، وعدد المستلمين بصيغة واضحة', t1.slice(0, 300));
+  await B.evaluate(() => document.getElementById('waDismissOld').click());
+  await B.waitForSelector('#cYes', { visible: true }); await B.evaluate(() => document.getElementById('cYes').click());
+  await B.waitForFunction(() => !document.getElementById('waDismissOld'), { timeout: 10000 }).catch(() => {});
+  const left = DB.db.prepare("SELECT COUNT(*) n FROM wa_events WHERE id LIKE 'old-%' AND status = 'dismissed'").get().n;
+  ok(left === 3 && !(await B.evaluate(() => !!document.getElementById('waDismissOld'))), 'bulk-ui: «تجاهل تنبيهات الأيام السابقة» يتجاهل الثلاثة ويختفي التنبيه', left);
+  await B.browserContext().close();
+}
+
 ok(!pageErrors.length, 'js: لا أخطاء JavaScript في الصفحات', pageErrors);
 
 await browser.close();

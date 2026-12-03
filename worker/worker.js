@@ -415,6 +415,7 @@ async function route(request, env, url) {
     const mT = path.match(/^\/api\/wa\/templates\/([a-z_]+)$/);
     if (mT && method === 'PUT') return waSaveTemplate(env, user, mT[1], body);
     if (path === '/api/wa/events' && method === 'GET') return waListEvents(env, user, sp);
+    if (path === '/api/wa/events-dismiss' && method === 'POST') return waDismissEvents(env, user, body);
     const mE = path.match(/^\/api\/wa\/events\/(.+)$/);
     if (mE && method === 'POST') return waSetEvent(env, user, decodeURIComponent(mE[1]), body);
     if (path === '/api/wa/sends' && method === 'POST') return waStartSend(env, user, body);
@@ -2054,6 +2055,29 @@ async function waSetEvent(env, user, id, b) {
   if (!row || !(await waVisibility(env, user, [row]))(row)) throw new HttpError(404, 'التنبيه غير موجود');
   await env.DB.prepare('UPDATE wa_events SET status = ?, handled_by = ?, handled_at = ? WHERE id = ?').bind(st, user.id, now(), id).run();
   return { ok: true };
+}
+
+/** تجاهل تنبيهات متعددة دفعة واحدة (تراكمت تنبيهات أيام سابقة): نفس صلاحية التجاهل الفردي ونفس فحص الرؤية،
+    ويمس المعلّق فقط — ما عولج أو أُرسل لا يتغير */
+const WA_BULK_MAX = 300;
+async function waDismissEvents(env, user, b) {
+  requirePerm(user, WA_PERM.send);
+  const ids = [...new Set((Array.isArray(b && b.ids) ? b.ids : []).map((x) => String(x || '')).filter(Boolean))];
+  if (!ids.length) throw new HttpError(400, 'لا توجد تنبيهات محددة');
+  if (ids.length > WA_BULK_MAX) throw new HttpError(400, `الحد ${WA_BULK_MAX} تنبيه في المرة`);
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    rows.push(...(((await env.DB.prepare(`SELECT * FROM wa_events WHERE id IN (${chunk.map(() => '?').join(',')}) AND status = 'pending'`).bind(...chunk).all()).results) || []));
+  }
+  const vis = await waVisibility(env, user, rows);
+  const ok = rows.filter((r) => vis(r)).map((r) => r.id);
+  const t = now();
+  for (let i = 0; i < ok.length; i += 50) {
+    const chunk = ok.slice(i, i + 50);
+    await env.DB.prepare(`UPDATE wa_events SET status = 'dismissed', handled_by = ?, handled_at = ? WHERE status = 'pending' AND id IN (${chunk.map(() => '?').join(',')})`).bind(user.id, t, ...chunk).run();
+  }
+  return { ok: true, dismissed: ok.length };
 }
 
 const waIsOwner = (user) => hasPerm(user, 'admin.core', user && user.permissions);
