@@ -453,13 +453,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.45';
+const UPDATE_FALLBACK_VERSION = '1.1.46';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'a2bbfbc96ad2fbc89ced4122a903a9e91f1331bfd00134870965b248923aad6a';
+const UPDATE_FALLBACK_SHA256 = '1896a503c5a82c5c50121bd8e08456d845c1310e82d811807ab252d207883772';
 const UPDATE_FALLBACK_NOTES = [
-  'إشعارات واتساب: التنبيهات مجمّعة باليوم، وتجاهل تنبيهات الأيام السابقة دفعة واحدة',
-  'التسعير: الملخص يتحدث أثناء الكتابة، و«إضافة صنف» في نهاية القائمة',
+  'اختيار نوع الطلب أعلى الطلب: «طلب شراء» أو «عرض سعر»، وملف PDF يتبعه',
+  'إشعارات واتساب: تجميع باليوم وتجاهل تنبيهات الأيام السابقة دفعة واحدة',
 ];
 
 function versionCodeOfName(v) {
