@@ -4131,5 +4131,5 @@ input[data-est="1"] { background: var(--warn-soft); }
 /* نوع الطلب أعلى الطلب: طلب شراء / عرض سعر */
 .doc-kind { display: inline-flex; margin-top: 6px; }
 .doc-kind[hidden] { display: none; }
-.doc-kind button { flex: none; padding: 0 16px; white-space: nowrap; }
+.segmented.doc-kind button { flex: none; min-height: 36px; padding: 0 16px; white-space: nowrap; }
 .doc-kind button[data-kind="quote"].active { color: var(--warn, #b7791f); }
