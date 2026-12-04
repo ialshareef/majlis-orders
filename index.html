@@ -262,6 +262,10 @@
         <header class="order-head">
           <div class="order-title">
             <div class="ot-line"><h2 id="orderTitle">طلب جديد</h2><span id="orderDirty" class="dirty-badge" role="status" hidden><i class="dot-badge"></i>غير محفوظ</span></div>
+            <div class="doc-kind segmented small" id="docKind" role="radiogroup" aria-label="نوع الطلب" hidden>
+              <button type="button" role="radio" data-kind="new" title="طلب مؤكد: يدخل في المبيعات، وملف PDF بعنوان «أمر شراء»">طلب شراء</button>
+              <button type="button" role="radio" data-kind="quote" title="عرض سعر: لا يدخل في المبيعات، وملف PDF بعنوان «عرض سعر»">عرض سعر</button>
+            </div>
             <small id="orderMeta" class="order-meta"></small>
           </div>
           <div class="order-actions actions">

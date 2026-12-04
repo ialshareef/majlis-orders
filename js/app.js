@@ -817,7 +817,7 @@ function canEditOrder(o) {
   /** قفل/فتح كل عناصر تحرير الطلب حسب الملكية */
   const LOCKABLE = [
     '#m-customer input', '#m-customer select', '#m-customer textarea',
-    '#orderStatus', '#m-pay input', '#m-pay select', '#btnAddPay', '#btnRefund', '#payQuick button',
+    '#orderStatus', '#docKind button', '#m-pay input', '#m-pay select', '#btnAddPay', '#btnRefund', '#payQuick button',
     '#m-price input', '#m-price select', '#m-price button',
     '#attList input', '#attList button',
     '.designer-panel input', '.designer-panel select', '.designer-panel button',
@@ -2947,7 +2947,24 @@ function canEditOrder(o) {
   /* حالة الطلب: لونها في شريط الطلب يتبع الحالة نفسها */
   function syncStatusChip() {
     $('#statusChip').dataset.status = $('#orderStatus').value || 'new';
+    syncDocKind();
   }
+  /* نوع الطلب أعلى الطلب: «طلب شراء» أو «عرض سعر» — اختيار صريح قبل التنفيذ. بعده تتولى قائمة الحالة الأمر.
+     يغيّر الحالة نفسها (quote/new) فيتبعها عنوان الطلب وملف PDF («عرض سعر» أو «أمر شراء») والمبيعات */
+  function syncDocKind() {
+    const box = $('#docKind'); if (!box) return;
+    const st = $('#orderStatus').value || 'new';
+    box.hidden = !['quote', 'new'].includes(st);
+    $$('button', box).forEach((b) => { const on = b.dataset.kind === st; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+    try { syncOrderTitle(); } catch (_) { /* قبل تهيئة الطلب */ }
+  }
+  $$('#docKind button').forEach((b) => b.addEventListener('click', () => {
+    const sel = $('#orderStatus');
+    if (b.disabled || sel.disabled || sel.value === b.dataset.kind) return;
+    sel.value = b.dataset.kind;
+    sel.dispatchEvent(new Event('change'));
+    toast(b.dataset.kind === 'quote' ? 'صار «عرض سعر»: ملف PDF بعنوان «عرض سعر» ولا يدخل في المبيعات. احفظ لتثبيته.' : 'صار «طلب شراء»: ملف PDF بعنوان «أمر شراء». احفظ لتثبيته.', 'info');
+  }));
 
   /* قاعدة المراحل: بدء التنفيذ بلا عربون، أو التسليم مع مبلغ متبقٍّ، يحتاجان
      تأكيداً صريحاً — لا منعاً، فقد يكون للعميل اتفاق خاص. */
