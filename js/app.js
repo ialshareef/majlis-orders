@@ -3285,7 +3285,7 @@ function canEditOrder(o) {
       if (a.src) img.src = a.src; else img.removeAttribute('src');
       $('.att-ph', slot).hidden = !!a.src;
       bar.hidden = !a.src;
-      $('.att-size', slot).textContent = a.src ? `${dataUrlKB(a.src)} ك.ب` : '';
+      $('.att-size', slot).textContent = a.src ? `الحجم ${dataUrlKB(a.src)} كيلوبايت` : '';
       // بعد اختيار صورة يختفي نص الزر، فيحتاج اسماً يُقرأ لقارئ الشاشة
       $('.att-pick', slot).setAttribute('aria-label', a.src ? `تغيير صورة ${a.name || 'المرفق ' + (i + 1)}` : `إرفاق صورة للمرفق ${i + 1}`);
       img.alt = a.src ? (a.name || `مرفق ${i + 1}`) : '';
@@ -3718,7 +3718,7 @@ function canEditOrder(o) {
   function netFailText() {
     const f = Store.lastNetFail;
     if (!f) return 'تعذّر الوصول للخادم والجهاز متصل بالإنترنت';
-    const kb = f.size ? ` • حجم ${f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' م.ب' : Math.max(1, Math.round(f.size / 1024)) + ' ك.ب'}` : '';
+    const kb = f.size ? ` • حجم ${f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' ميغابايت' : Math.max(1, Math.round(f.size / 1024)) + ' كيلوبايت'}` : '';
     return `تعذّر الوصول للخادم والجهاز متصل بالإنترنت (${f.method} ${f.path}${kb}${f.parts ? ` • ${f.parts} تغيير معلّق` : ''} • ${fmtDateTimeUi(f.at)}${f.msg ? ' • ' + f.msg.slice(0, 60) : ''})`;
   }
   /** تغيير محلي رفضه الخادم (لا صلاحية / بيانات غير صالحة): أُعيدت نسخة الخادم، ويُبلَّغ المستخدم مرة واحدة */

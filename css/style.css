@@ -4149,3 +4149,16 @@ input[data-est="1"] { background: var(--warn-soft); }
 /* بطاقة المصروفات: الإرشاد تحت العنوان لا بجانبه */
 .home-exp .home-h { flex-wrap: wrap; }
 .home-exp .home-h .hint { flex-basis: 100%; }
+
+/* المرفقات: الحجم يُقرأ صحيحاً («الحجم 114 كيلوبايت» لا «ك.ب 114»)،
+   وفي الجوال المرفق المختار صورة مصغّرة بجانب اسمه وأزراره بدل صورة بعرض الشاشة */
+.att-size { direction: rtl; text-align: start; }
+@media (max-width: 960px) {
+  .att[data-has="1"] { grid-template-columns: 104px minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .att[data-has="1"] .att-box { display: contents; }
+  .att[data-has="1"] .att-pick { grid-column: 1; grid-row: 1 / span 2; height: 104px; padding: 4px; }
+  .att[data-has="1"] .fld { grid-column: 2; grid-row: 1; min-width: 0; }
+  .att[data-has="1"] .att-bar { grid-column: 2; grid-row: 2; margin-top: 0; flex-wrap: wrap; gap: 6px; }
+  .att[data-has="1"] .att-size { flex-basis: 100%; }
+  .att[data-has="1"] .att-bar .btn { flex: 1 1 0; min-width: 0; justify-content: center; }
+}
