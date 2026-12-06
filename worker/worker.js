@@ -453,13 +453,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.47';
+const UPDATE_FALLBACK_VERSION = '1.1.48';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'ab49618c0cb281d44f6d01b1cb79ba8496e9e07b390dee80fcadc9f2cc02280a';
+const UPDATE_FALLBACK_SHA256 = '63f80abd1da1984eab8ba1c63122de0ac51740bc6cfa17063a02eca04e7ef8e3';
 const UPDATE_FALLBACK_NOTES = [
-  'ملخص الطلب في الجوال: المبالغ والتاريخ تظهر كاملة بلا قص حتى مع تكبير الخط',
-  'الطلب بأصناف إضافية فقط لا يُطالب بمخطط التصميم',
+  'الرئيسية: أزرار مرتبة بلا فراغ، وبطاقة المصروفات أوضح بلا تكرار',
+  'ملخص الطلب في الجوال: المبالغ والتاريخ تظهر كاملة بلا قص',
 ];
 
 function versionCodeOfName(v) {
