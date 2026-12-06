@@ -167,6 +167,12 @@ try {
   ok(await page.evaluate(() => !!document.getElementById('hxWa')), 'زر «مشاركة PDF واتساب» موجود');
   await page.setViewport({ width: 390, height: 844 }); await sleep(500);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'الجوال: البطاقة بلا تمرير أفقي');
+  // أزرار الرئيسية: لا زر وحيد بنصف عرض وفراغ بجانبه
+  const acts = await page.evaluate(() => { const bs = [...document.querySelectorAll('#homeActions .home-act')]; const W = document.getElementById('homeActions').getBoundingClientRect().width;
+    const rows = new Map(); bs.forEach((b) => { const r = b.getBoundingClientRect(); const k = Math.round(r.top); rows.set(k, (rows.get(k) || 0) + r.width); });
+    return { n: bs.length, W: Math.round(W), rows: [...rows.values()].map(Math.round) }; });
+  ok(acts.rows.every((w) => w >= acts.W - 12), 'الجوال: أزرار الرئيسية تملأ كل صف (لا فراغ بجانب الزر الأخير)', acts);
+  ok(await page.evaluate(() => /المبالغ بـ/.test(document.querySelector('#homeExp .home-h').textContent)), 'بطاقة المصروفات: العملة مذكورة مرة واحدة في رأس البطاقة');
   await page.browserContext().close();
 
   /* ----- الموظف: لا يرى مصروفات غيره ----- */

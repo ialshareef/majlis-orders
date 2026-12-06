@@ -4140,3 +4140,12 @@ input[data-est="1"] { background: var(--warn-soft); }
 .os-money dd b { overflow: visible; text-overflow: clip; font-size: min(1.16rem, 15cqi); }
 @media (max-width: 960px) { .os-money dd b { font-size: min(1.02rem, 15cqi); } }
 .os-date dd b, .os-cust dd b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* أزرار الرئيسية في الجوال: الزر الأخير الوحيد في صفّه يأخذ العرض كاملاً (لا فراغ بجانبه) */
+@media (max-width: 960px) {
+  .home-actions .home-act.primary:first-child ~ .home-act:last-child:nth-child(even),
+  .home-actions .home-act:not(.primary):first-child ~ .home-act:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* بطاقة المصروفات: الإرشاد تحت العنوان لا بجانبه */
+.home-exp .home-h { flex-wrap: wrap; }
+.home-exp .home-h .hint { flex-basis: 100%; }

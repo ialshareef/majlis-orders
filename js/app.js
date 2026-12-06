@@ -6886,7 +6886,7 @@ function docTitle(order) {
     if (!box) return;
     if (!can('expenses.view_all') || !homeNavShown('expenses')) { box.hidden = true; return; }
     box.hidden = false;
-    const head = `<div class="home-h"><h3>${icon('wallet')} مصروفات الشركة والعهد</h3><small class="hint">اضغط على الموظف لعرض تفاصيله</small></div>`;
+    const head = `<div class="home-h"><h3>${icon('wallet')} مصروفات الشركة والعهد</h3><small class="hint">المبالغ بـ${esc(currency())} • اضغط على الموظف لعرض تفاصيله</small></div>`;
     if (Date.now() - homeExpAt > 60000 && !homeExpBusy) {
       homeExpBusy = true;
       const first = !homeExpAt;
@@ -6897,11 +6897,11 @@ function docTitle(order) {
       if (first) return;
     }
     const ps = expPeople();
-    const cu = esc(currency());
     const T = (k) => money(ps.reduce((s, p) => s + num(p[k]), 0));
     const bal = money(ps.reduce((s, p) => s + (p.custody ? num(p.custody.balance) : 0), 0));
+    // المجموع يظهر عند وجود أكثر من موظف فقط: مع موظف واحد كان يكرر سطره حرفياً
     box.innerHTML = head + (ps.length ? `
-      <div class="hx-tot"><span>المستلم <b>${fmt(T('received'))}</b></span><span>المصروف <b>${fmt(T('spent'))}</b></span><span>المتبقي من العهد <b class="${bal < 0 ? 'neg' : ''}">${fmt(bal)}</b></span><small>${cu}</small></div>
+      ${ps.length > 1 ? `<div class="hx-tot"><span>المستلم <b>${fmt(T('received'))}</b></span><span>المصروف <b>${fmt(T('spent'))}</b></span><span>المتبقي من العهد <b class="${bal < 0 ? 'neg' : ''}">${fmt(bal)}</b></span></div>` : ''}
       <ul class="home-list hx-list">${ps.map((p) => `<li><button type="button" data-hexp="${esc(p.id)}">
         <span class="hl-main"><b>${esc(p.name)}</b><small>${p.n} مصروف${p.last ? ' • آخرها ' + esc(fmtDate(p.last)) : ''}</small></span>
         <span class="hx-amts"><span>استلم <b>${fmt(p.received)}</b></span><span>صرف <b>${fmt(p.spent)}</b></span>${p.custody ? `<span>المتبقي <b class="${p.custody.balance < 0 ? 'neg' : 'pos'}">${fmt(p.custody.balance)}</b></span>` : '<span class="hint">بلا عهدة</span>'}</span>
