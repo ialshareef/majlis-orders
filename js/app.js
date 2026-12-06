@@ -3062,9 +3062,11 @@ function canEditOrder(o) {
     $('#payVatNote').textContent = vt.vatEnabled ? `شامل ضريبة ${num(vt.vatRate)}%` : 'بدون ضريبة';
     $('#payRemaining').textContent = fmt(rem);
     // الملخص الثابت أعلى الطلب (وشريط الجوال السفلي)
-    $('#barTotal').textContent = fmt(total);
-    $('#barRemaining').textContent = fmt(rem);
-    $('#sumPaid').textContent = fmt(paid);
+    // خانات الملخص ضيقة في الجوال: المبلغ الصحيح بلا «.00» حتى لا يُقص الرقم (1,500 لا 1,500....)
+    const fmtBox = (v) => (Math.abs(v - Math.round(v)) < 0.005 ? fmt(v).replace(/\.00$/, '') : fmt(v));
+    $('#barTotal').textContent = fmtBox(total);
+    $('#barRemaining').textContent = fmtBox(rem);
+    $('#sumPaid').textContent = fmtBox(paid);
     $('#mobRemaining').textContent = fmt(rem);
     const remState = rem < -0.004 ? 'over' : (total > 0 && rem <= 0.004) ? 'clear' : rem > 0.004 ? 'due' : 'none';
     $('#sumRemBox').dataset.state = cur.status === 'quote' && remState === 'due' ? 'none' : remState;
@@ -10801,7 +10803,9 @@ async function exportExpensesXlsx() {
     const cu = currency();
     const st = {};
 
-    if (!pieces.length) st.design = { cls: 'is-need', sub: 'لم تُضف قطع بعد' };
+    // طلب بأصناف إضافية فقط (بلا مخطط): التصميم اختياري، لا يُطلب من الموظف «البدء بمقاسات الغرفة»
+    if (!pieces.length && (cur.manualRows || []).length) st.design = { cls: 'is-optional', sub: 'بلا مخطط' };
+    else if (!pieces.length) st.design = { cls: 'is-need', sub: 'لم تُضف قطع بعد' };
     else st.design = {
       cls: 'is-done' + ((overlaps || !closed) ? ' is-warn' : ''),
       sub: !closed ? 'الجدران غير مغلقة' : overlaps ? 'تداخل بين القطع'

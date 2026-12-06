@@ -4133,3 +4133,10 @@ input[data-est="1"] { background: var(--warn-soft); }
 .doc-kind[hidden] { display: none; }
 .segmented.doc-kind button { flex: none; min-height: 36px; padding: 0 16px; white-space: nowrap; }
 .doc-kind button[data-kind="quote"].active { color: var(--warn, #b7791f); }
+
+/* ملخص الطلب: المبالغ لا تُقص أبداً بـ«…» — الخط يصغر مع عرض الخانة (يناسب تكبير خط الجوال)،
+   والتاريخ واسم العميل يلتفان بدل القص */
+.os-money { container-type: inline-size; }
+.os-money dd b { overflow: visible; text-overflow: clip; font-size: min(1.16rem, 15cqi); }
+@media (max-width: 960px) { .os-money dd b { font-size: min(1.02rem, 15cqi); } }
+.os-date dd b, .os-cust dd b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
