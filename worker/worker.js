@@ -453,13 +453,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.50';
+const UPDATE_FALLBACK_VERSION = '1.1.51';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'a9491b77231100cccb4706a411792fc9d528216d16e146b3f8b8cc0644039f64';
+const UPDATE_FALLBACK_SHA256 = '49a676e62c089b9703cc812467e9122b7897f95786d34f3d650f1b6b44cd5f3a';
 const UPDATE_FALLBACK_NOTES = [
-  'المصروفات: الاستلامات (العهدة) ظاهرة في القائمة بوسم «استلام» ولا تُحسب مصروفاً',
-  'عهدة الموظف الواحد تظهر للمدير مباشرة مع استلاماته',
+  'المصروفات بالأحمر «−» والاستلامات بالأخضر «+» في قائمة المصروفات',
+  'بطاقات المصروفات في الجوال أقصر: لا تظهر الخانات الفارغة',
 ];
 
 function versionCodeOfName(v) {
