@@ -199,7 +199,11 @@ try {
   const op = await login('owner');
   await go(op, 'expenses');
   const ot = await box(op);
-  ok(/عهد الموظفين/.test(ot) && /عاصم 1,500\.00 300\.00 1,200\.00/.test(ot), 'المالك: جدول عهد الموظفين (عاصم: 1500 / 300 / 1200)', ot);
+  // موظف واحد له عهدة (والتصفية مخفية): تُعرض حركته مباشرة بدل جدول لا يُظهر الاستلامات
+  ok(/عهدة عاصم/.test(ot) && /استلمت 1,500\.00 − صرفت 300\.00 = المتبقي 1,200\.00/.test(ot) && /آخر الاستلامات/.test(ot), 'المالك مع موظف واحد: تظهر عهدته واستلاماته مباشرة (1500 / 300 / 1200)', ot);
+  // الاستلام ظاهر في قائمة المصروفات نفسها بوسم «استلام» ولا يدخل في إجمالي المصروفات
+  const lst = await op.evaluate(() => ({ rows: [...document.querySelectorAll('#expensesTable tbody tr.exp-in')].map((r) => r.innerText.replace(/\s+/g, ' ')), stats: document.getElementById('expStats').innerText.replace(/\s+/g, ' ') }));
+  ok(lst.rows.length === 1 && /استلام/.test(lst.rows[0]) && /من المدير/.test(lst.rows[0]) && /\+1,500\.00/.test(lst.rows[0]) && /إجمالي المصروفات 1,299\.00/.test(lst.stats) && /عدد المصروفات 3/.test(lst.stats) && /استلامات العهدة 1,500\.00/.test(lst.stats), 'قائمة المصروفات: الاستلام ظاهر بوسم «استلام» (+1,500) ولا يُحسب في إجمالي المصروفات', lst);
   await op.evaluate(() => { const s = document.getElementById('expUser'); s.value = '2'; s.dispatchEvent(new Event('change')); });
   await sleep(500);
   ok(/عهدة عاصم/.test(await box(op)), 'المالك: اختيار عاصم يعرض عهدته', await box(op));

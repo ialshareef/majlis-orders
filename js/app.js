@@ -6272,8 +6272,28 @@ function docTitle(order) {
     userSel.hidden = !can('expenses.view_all') || people.length < 2;
     userSel.innerHTML = '<option value="">كل الموظفين</option>' + people.map(([id, n]) => `<option value="${esc(id)}"${id === curU ? ' selected' : ''}>${esc(n)}</option>`).join('');
 
-    $('#expEmpty').hidden = list.length > 0;
-    $('#expensesTable tbody').innerHTML = list.map((e) => {
+    /* الاستلامات (العهدة) في القائمة نفسها بتاريخها وبوسم «استلام»: كانت في بطاقة العهدة فقط ولا تظهر للمدير
+       إلا باختيار موظف من تصفية تختفي مع موظف واحد، فيُظن أنها لم تُسجَّل. لا تدخل في مجموع المصروفات */
+    const from = $('#expFrom').value, to = $('#expTo').value, cat = $('#expCat').value, uid = $('#expUser').value;
+    const recs = cat ? [] : custList.filter((r) => { const d = localDate(r.created_at); return (!from || d >= from) && (!to || d <= to) && (!uid || r.user_id === uid); });
+    const rows = list.map((e) => ({ k: expDay(e) + ' ' + (e.created_at || ''), e })).concat(recs.map((r) => ({ k: localDate(r.created_at) + ' ' + (r.created_at || ''), r })))
+      .sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
+    if (recs.length) $('#expStats').insertAdjacentHTML('beforeend', `<div class="stat stat-in"><span>استلامات العهدة</span><b>${fmt(money(recs.reduce((s, r) => s + num(r.amount), 0)))}</b><small>${recs.length} استلام • لا تُحسب مصروفاً</small></div>`);
+    const recRow = (r) => { const rid = esc(r.id); return `<tr class="exp-in">
+        <td data-label="التاريخ" class="num"><bdi>${esc(fmtDate(localDate(r.created_at)))}</bdi></td>
+        <td data-label="البيان"><span class="badge st-delivered">استلام</span> <b>${esc(r.note || 'استلام مبلغ')}</b><span class="sub">عهدة — <bdi>${esc(localTime(r.created_at))}</bdi></span></td>
+        <td data-label="التصنيف"><span class="hint">عهدة</span></td>
+        <td data-label="المبلغ" class="num c-money pos">+${fmt(r.amount)}</td>
+        <td data-label="المستلِم">${esc(custName(r.user_id, r.user_name))}</td>
+        <td data-label="الطلب" class="num"><span class="hint">—</span></td>
+        <td class="row-actions"><span class="ra">
+          ${r.can_edit ? `<button class="btn small" data-recedit="${rid}">${icon('pen')} تعديل</button>` : ''}
+          ${r.can_delete ? rowMenu([menuItem(`data-recdel="${rid}"`, 'trash', 'حذف الاستلام', true)], 'إجراءات الاستلام') : ''}
+        </span></td>
+      </tr>`; };
+    $('#expEmpty').hidden = rows.length > 0;
+    $('#expensesTable tbody').innerHTML = rows.map(({ e, r }) => {
+      if (r) return recRow(r);
       const eid = esc(e.id);
       return `<tr>
         <td data-label="التاريخ" class="num"><bdi>${esc(fmtDate(expDay(e)))}</bdi></td>
@@ -6291,13 +6311,15 @@ function docTitle(order) {
     const tb = $('#expensesTable tbody');
     $$('[data-expedit]', tb).forEach((b) => b.addEventListener('click', () => expenseForm(expList.find((x) => x.id === b.dataset.expedit))));
     $$('[data-expdel]', tb).forEach((b) => b.addEventListener('click', () => deleteExpenseFlow(expList.find((x) => x.id === b.dataset.expdel))));
+    $$('[data-recedit]', tb).forEach((b) => b.addEventListener('click', () => receiptForm(custList.find((x) => x.id === b.dataset.recedit))));
+    $$('[data-recdel]', tb).forEach((b) => b.addEventListener('click', () => deleteReceiptFlow(custList.find((x) => x.id === b.dataset.recdel))));
   }
 
   async function renderExpenses() {
     if (!canPage('expenses')) return;
     $('#btnAddExpense').hidden = !canAny('expenses.add_own', 'expenses.add_all');
     $('#btnAddReceipt').hidden = !canAny('expenses.add_own', 'expenses.add_all');
-    loadCustody().then(() => { if (document.body.dataset.page === 'expenses') renderCustodyBox(); }).catch(() => {});
+    loadCustody().then(() => { if (document.body.dataset.page === 'expenses') { renderCustodyBox(); renderExpensesTable(); } }).catch(() => {});
     const err = $('#expErr');
     err.hidden = true;
     if (!expLoadedAt) { $('#expensesTable tbody').innerHTML = ''; $('#expEmpty').hidden = true; $('#expStats').innerHTML = '<p class="hint">جارٍ تحميل المصروفات…</p>'; }
@@ -6765,7 +6787,8 @@ function docTitle(order) {
     const L = custLedger();
     const all = can('expenses.view_all');
     const sel = $('#expUser') ? $('#expUser').value : '';
-    const focus = all ? (sel || '') : currentUser.id;
+    // موظف واحد فقط (والتصفية مخفية): تُعرض حركته مباشرة — كان المدير لا يرى استلاماته أبداً
+    const focus = all ? (sel || (L.length === 1 ? L[0].userId : '')) : currentUser.id;
     const canAdd = canAny('expenses.add_own', 'expenses.add_all');
     if (!L.length && !canAdd) { box.hidden = true; return; }
     box.hidden = false;
@@ -6843,7 +6866,7 @@ function docTitle(order) {
         }
         closeModal();
         try { await loadCustody(); } catch (_) { /* يظهر الخطأ في البطاقة */ }
-        renderCustodyBox();
+        renderCustodyBox(); if (document.body.dataset.page === 'expenses') renderExpensesTable();
         toast(isNew ? 'سُجِّل الاستلام' : 'حُفظ الاستلام');
       };
     });
@@ -6855,7 +6878,7 @@ function docTitle(order) {
     try { await Store.api('DELETE', '/api/custody/' + encodeURIComponent(r.id)); }
     catch (ex) { toast(humanError(ex && ex.message, 'تعذّر حذف الاستلام.'), true); return; }
     try { await loadCustody(); } catch (_) { /* */ }
-    renderCustodyBox();
+    renderCustodyBox(); if (document.body.dataset.page === 'expenses') renderExpensesTable();
     toast('حُذف الاستلام');
   }
 

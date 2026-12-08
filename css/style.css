@@ -4162,3 +4162,7 @@ input[data-est="1"] { background: var(--warn-soft); }
   .att[data-has="1"] .att-size { flex-basis: 100%; }
   .att[data-has="1"] .att-bar .btn { flex: 1 1 0; min-width: 0; justify-content: center; }
 }
+
+/* الاستلامات في قائمة المصروفات: مميزة بلون الاستلام */
+#expensesTable tr.exp-in td.c-money { color: var(--ok); font-weight: 600; }
+.stat.stat-in b { color: var(--ok); }
