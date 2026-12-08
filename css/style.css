@@ -4166,3 +4166,8 @@ input[data-est="1"] { background: var(--warn-soft); }
 /* الاستلامات في قائمة المصروفات: مميزة بلون الاستلام */
 #expensesTable tr.exp-in td.c-money { color: var(--ok); font-weight: 600; }
 .stat.stat-in b { color: var(--ok); }
+
+/* المصروفات بالأحمر بإشارة «−» والاستلامات بالأخضر «+»؛ وفي بطاقات الجوال تُخفى الخانات الفارغة («—») فتقصر البطاقة */
+#expensesTable td.c-out { color: var(--danger); font-weight: 600; }
+.stat.stat-out b { color: var(--danger); }
+@media (max-width: 960px) { #expensesTable.responsive td.c-empty { display: none; } }

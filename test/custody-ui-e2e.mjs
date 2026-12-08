@@ -204,6 +204,16 @@ try {
   // الاستلام ظاهر في قائمة المصروفات نفسها بوسم «استلام» ولا يدخل في إجمالي المصروفات
   const lst = await op.evaluate(() => ({ rows: [...document.querySelectorAll('#expensesTable tbody tr.exp-in')].map((r) => r.innerText.replace(/\s+/g, ' ')), stats: document.getElementById('expStats').innerText.replace(/\s+/g, ' ') }));
   ok(lst.rows.length === 1 && /استلام/.test(lst.rows[0]) && /من المدير/.test(lst.rows[0]) && /\+1,500\.00/.test(lst.rows[0]) && /إجمالي المصروفات 1,299\.00/.test(lst.stats) && /عدد المصروفات 3/.test(lst.stats) && /استلامات العهدة 1,500\.00/.test(lst.stats), 'قائمة المصروفات: الاستلام ظاهر بوسم «استلام» (+1,500) ولا يُحسب في إجمالي المصروفات', lst);
+  // الجوال: إشارة «+» يسار الرقم (لا «1,500.00+»)، المصروف أحمر بإشارة «−»، والخانات الفارغة مخفية
+  await op.setViewport({ width: 390, height: 844 }); await sleep(500);
+  const mob = await op.evaluate(() => {
+    const inp = document.querySelector('#expensesTable tr.exp-in td.c-money bdi'), out = document.querySelector('#expensesTable td.c-out');
+    const r = document.createRange(); r.selectNodeContents(inp); const rects = [...r.getClientRects()];
+    return { inTxt: inp.textContent, inDir: getComputedStyle(inp).direction, outTxt: out.innerText.trim(), outColor: getComputedStyle(out).color, okColor: getComputedStyle(document.querySelector('#expensesTable tr.exp-in td.c-money')).color,
+      emptyShown: [...document.querySelectorAll('#expensesTable td.c-empty')].filter((td) => td.offsetParent).length };
+  });
+  ok(mob.inTxt.startsWith('+') && mob.inDir === 'ltr' && /^−[\d,]+\.\d\d$/.test(mob.outTxt) && mob.outColor !== mob.okColor && mob.emptyShown === 0, 'الجوال: «+1,500.00» بإشارتها في مكانها، والمصروف أحمر «−»، والخانات الفارغة مخفية', mob);
+  await op.setViewport({ width: 1366, height: 900 }); await sleep(300);
   await op.evaluate(() => { const s = document.getElementById('expUser'); s.value = '2'; s.dispatchEvent(new Event('change')); });
   await sleep(500);
   ok(/عهدة عاصم/.test(await box(op)), 'المالك: اختيار عاصم يعرض عهدته', await box(op));
