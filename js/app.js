@@ -297,6 +297,27 @@
     const x = $('#modalClose');
     if (x) x.hidden = modalLocked;
   }
+  /** زر «إظهار/إخفاء» لكل خانة كلمة مرور في النوافذ (المستخدمون، تغيير كلمة المرور):
+      يعرض ما يُكتب الآن فقط — كلمات المرور المحفوظة بصمات لا تُسترجع، والخادم لا يرسلها أبداً */
+  function addPassToggles(root) {
+    $$('input[type="password"]', root).forEach((pw) => {
+      if (pw.closest('.pass-wrap')) return;
+      const wrap = document.createElement('span'); wrap.className = 'pass-wrap';
+      pw.parentNode.insertBefore(wrap, pw); wrap.appendChild(pw);
+      const tgl = document.createElement('button');
+      tgl.type = 'button'; tgl.className = 'pass-toggle pass-toggle-txt'; tgl.textContent = 'إظهار';
+      tgl.setAttribute('aria-label', 'إظهار كلمة المرور'); tgl.setAttribute('aria-pressed', 'false');
+      tgl.addEventListener('click', () => {
+        const show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        tgl.textContent = show ? 'إخفاء' : 'إظهار';
+        tgl.setAttribute('aria-label', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
+        tgl.setAttribute('aria-pressed', String(show));
+        pw.focus({ preventScroll: true });
+      });
+      wrap.appendChild(tgl);
+    });
+  }
   /** cls: صنف إضافي على النافذة (مثل wide للجداول العريضة)، يُزال عند الإغلاق */
   function openModal(title, bodyHtml, onMount, cls = '') {
     modalReturnFocus = document.activeElement;
@@ -305,6 +326,7 @@
     $('#modalBody').innerHTML = bodyHtml;
     // مقترحات المتصفح (ما كُتب سابقاً) تغطي الحقل على الجوال: تُلغى في كل النوافذ عدا كلمات المرور
     for (const el of $('#modalBody').querySelectorAll('input:not([type="password"]):not([autocomplete]), textarea:not([autocomplete])')) el.setAttribute('autocomplete', 'off');
+    addPassToggles($('#modalBody'));
     $('#modal').className = 'modal' + (cls ? ' ' + cls : '');
     $('#modal').hidden = false;
     if (onMount) onMount($('#modalBody'));

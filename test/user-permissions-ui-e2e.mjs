@@ -338,6 +338,15 @@ try {
   let s = await errState();
   ok(s.open && /8 أحرف/.test(s.msg) && s.inView && /8 أحرف/.test(s.toast), 'pw: كلمة مرور قصيرة (7) ← رسالة ظاهرة على الشاشة وتنبيه، والنافذة مفتوحة', s);
   ok(await page.evaluate(() => /8 أحرف فأكثر/.test(document.getElementById('uPassHint').textContent)), 'pw: القاعدة مكتوبة تحت الحقل قبل الحفظ');
+  // زر «إظهار» بجانب خانة كلمة المرور: يعرض ما كُتب ثم يخفيه
+  const tg = await page.evaluate(() => {
+    const pw = document.getElementById('uPass'), b = pw.closest('.pass-wrap') && pw.closest('.pass-wrap').querySelector('.pass-toggle');
+    if (!b) return null;
+    const r0 = [pw.type, b.textContent]; b.click(); const r1 = [pw.type, b.textContent, b.getAttribute('aria-pressed')]; b.click();
+    const br = b.getBoundingClientRect(), ir = pw.getBoundingClientRect();
+    return { r0, r1, r2: [pw.type, b.textContent], inside: br.left >= ir.left - 1 && br.right <= ir.right + 1 && br.top >= ir.top - 1 && br.bottom <= ir.bottom + 1 };
+  });
+  ok(tg && tg.r0.join() === 'password,إظهار' && tg.r1.join() === 'text,إخفاء,true' && tg.r2.join() === 'password,إظهار' && tg.inside, 'pw: زر «إظهار/إخفاء» داخل خانة كلمة المرور في نافذة المستخدم', tg);
   await page.evaluate(() => document.getElementById('modalClose').click()); await sleep(400);
   await tryPass('12345678');
   s = await errState();

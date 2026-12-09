@@ -4186,3 +4186,7 @@ input[data-est="1"] { background: var(--warn-soft); }
   #expensesTable.responsive td.c-ord { grid-column: 1 / -1; grid-row: 3; }
   #expensesTable.responsive td.row-actions { grid-row: 4; }
 }
+
+/* زر «إظهار» النصي في خانات كلمة المرور بالنوافذ */
+.pass-toggle.pass-toggle-txt { width: auto; min-width: 44px; height: 36px; padding: 0 10px; font: inherit; font-size: .82rem; font-weight: 600; color: var(--accent); }
+.pass-wrap:has(.pass-toggle-txt) input { padding-inline-end: 72px; }
