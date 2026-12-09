@@ -213,6 +213,13 @@ try {
       emptyShown: [...document.querySelectorAll('#expensesTable td.c-empty')].filter((td) => td.offsetParent).length };
   });
   ok(mob.inTxt.startsWith('+') && mob.inDir === 'ltr' && /^−[\d,]+\.\d\d$/.test(mob.outTxt) && mob.outColor !== mob.okColor && mob.emptyShown === 0, 'الجوال: «+1,500.00» بإشارتها في مكانها، والمصروف أحمر «−»، والخانات الفارغة مخفية', mob);
+  // كل المبالغ في عمود واحد ثابت: الحافة اليسرى نفسها وفي الصف الأول من كل بطاقة (مهما اختفت خانات فارغة)
+  const col = await op.evaluate(() => [...document.querySelectorAll('#expensesTable tbody tr')].map((tr) => {
+    const m = tr.querySelector('td.c-money').getBoundingClientRect(), n = tr.querySelector('td.c-name').getBoundingClientRect(), t = tr.getBoundingClientRect();
+    return { left: Math.round(m.left), topGap: Math.round(m.top - t.top), sameRow: Math.abs(m.top - n.top) < 4, nameRight: n.right > m.right };
+  }));
+  if (process.env.EXP_SHOT) { for (let k = 0; k < 3 && await op.evaluate(() => !!document.querySelector('.hj-dim')); k++) { await op.keyboard.press('Escape'); await sleep(300); } await op.evaluate(() => document.querySelector('#expensesTable').scrollIntoView({ block: 'start' })); await op.evaluate(() => window.scrollBy(0, -130)); await sleep(300); await op.screenshot({ path: process.env.EXP_SHOT }); }
+  ok(col.length >= 3 && col.every((c) => c.left === col[0].left && c.sameRow && c.nameRight), 'الجوال: كل المبالغ في عمود واحد (يسار البطاقة بجانب البيان) في كل البطاقات', col);
   await op.setViewport({ width: 1366, height: 900 }); await sleep(300);
   await op.evaluate(() => { const s = document.getElementById('expUser'); s.value = '2'; s.dispatchEvent(new Event('change')); });
   await sleep(500);

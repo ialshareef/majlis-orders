@@ -6280,12 +6280,12 @@ function docTitle(order) {
       .sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
     if (recs.length) $('#expStats').insertAdjacentHTML('beforeend', `<div class="stat stat-in"><span>استلامات العهدة</span><b>${fmt(money(recs.reduce((s, r) => s + num(r.amount), 0)))}</b><small>${recs.length} استلام • لا تُحسب مصروفاً</small></div>`);
     const recRow = (r) => { const rid = esc(r.id); return `<tr class="exp-in">
-        <td data-label="التاريخ" class="num"><bdi>${esc(fmtDate(localDate(r.created_at)))}</bdi></td>
-        <td data-label="البيان"><b>${esc(r.note || 'استلام مبلغ')}</b><span class="sub">الساعة <bdi>${esc(localTime(r.created_at))}</bdi></span></td>
-        <td data-label="التصنيف"><span class="badge st-delivered">استلام عهدة</span></td>
+        <td data-label="التاريخ" class="num c-date"><bdi>${esc(fmtDate(localDate(r.created_at)))}</bdi></td>
+        <td data-label="البيان" class="c-name"><b>${esc(r.note || 'استلام مبلغ')}</b><span class="sub">الساعة <bdi>${esc(localTime(r.created_at))}</bdi></span></td>
+        <td data-label="التصنيف" class="c-cat"><span class="badge st-delivered">استلام عهدة</span></td>
         <td data-label="المبلغ" class="num c-money pos"><bdi dir="ltr">+${fmt(r.amount)}</bdi></td>
-        <td data-label="المستلِم">${esc(custName(r.user_id, r.user_name))}</td>
-        <td data-label="الطلب" class="num c-empty"><span class="hint">—</span></td>
+        <td data-label="المستلِم" class="c-by">${esc(custName(r.user_id, r.user_name))}</td>
+        <td data-label="الطلب" class="num c-ord c-empty"><span class="hint">—</span></td>
         <td class="row-actions"><span class="ra">
           ${r.can_edit ? `<button class="btn small" data-recedit="${rid}">${icon('pen')} تعديل</button>` : ''}
           ${r.can_delete ? rowMenu([menuItem(`data-recdel="${rid}"`, 'trash', 'حذف الاستلام', true)], 'إجراءات الاستلام') : ''}
@@ -6296,12 +6296,12 @@ function docTitle(order) {
       if (r) return recRow(r);
       const eid = esc(e.id);
       return `<tr>
-        <td data-label="التاريخ" class="num"><bdi>${esc(fmtDate(expDay(e)))}</bdi></td>
-        <td data-label="البيان"><b>${esc(e.name)}</b>${e.note ? `<span class="sub">${esc(e.note)}</span>` : ''}</td>
-        <td data-label="التصنيف"${e.category ? '' : ' class="c-empty"'}>${e.category ? `<span class="badge">${esc(e.category)}</span>` : '<span class="hint">—</span>'}</td>
+        <td data-label="التاريخ" class="num c-date"><bdi>${esc(fmtDate(expDay(e)))}</bdi></td>
+        <td data-label="البيان" class="c-name"><b>${esc(e.name)}</b>${e.note ? `<span class="sub">${esc(e.note)}</span>` : ''}</td>
+        <td data-label="التصنيف" class="c-cat${e.category ? '' : ' c-empty'}">${e.category ? `<span class="badge">${esc(e.category)}</span>` : '<span class="hint">—</span>'}</td>
         <td data-label="المبلغ" class="num c-money c-out"><bdi dir="ltr">−${fmt(e.amount)}</bdi></td>
-        <td data-label="سجّله">${esc(e.created_by_name || '—')}</td>
-        <td data-label="الطلب" class="num${e.order_number || e.order_id ? '' : ' c-empty'}">${e.order_number ? '#' + esc(e.order_number) : (e.order_id ? '<span class="hint">طلب محذوف</span>' : '<span class="hint">—</span>')}</td>
+        <td data-label="سجّله" class="c-by">${esc(e.created_by_name || '—')}</td>
+        <td data-label="الطلب" class="num c-ord${e.order_number || e.order_id ? '' : ' c-empty'}">${e.order_number ? '#' + esc(e.order_number) : (e.order_id ? '<span class="hint">طلب محذوف</span>' : '<span class="hint">—</span>')}</td>
         <td class="row-actions"><span class="ra">
           ${e.can_edit ? `<button class="btn small" data-expedit="${eid}">${icon('pen')} تعديل</button>` : ''}
           ${e.can_delete ? rowMenu([menuItem(`data-expdel="${eid}"`, 'trash', 'حذف المصروف', true)], `إجراءات المصروف ${esc(e.name)}`) : ''}
