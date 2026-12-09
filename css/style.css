@@ -4190,3 +4190,8 @@ input[data-est="1"] { background: var(--warn-soft); }
 /* زر «إظهار» النصي في خانات كلمة المرور بالنوافذ */
 .pass-toggle.pass-toggle-txt { width: auto; min-width: 44px; height: 36px; padding: 0 10px; font: inherit; font-size: .82rem; font-weight: 600; color: var(--accent); }
 .pass-wrap:has(.pass-toggle-txt) input { padding-inline-end: 72px; }
+
+/* إظهار كلمة المرور الحالية (للمالك) */
+.pwv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
+.pwv-out { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.pwv-out code { font-size: 1rem; font-weight: 700; padding: 4px 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); user-select: all; overflow-wrap: anywhere; }

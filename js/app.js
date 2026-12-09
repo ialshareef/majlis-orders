@@ -6140,6 +6140,8 @@ function docTitle(order) {
         <label>${user ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء)' : 'كلمة المرور'} <input id="uPass" type="password" autocomplete="new-password" minlength="8" aria-describedby="uPassHint"></label>
       </div>
       <p class="hint" id="uPassHint">كلمة المرور: 8 أحرف فأكثر، لا تطابق اسم المستخدم، وليست شائعة مثل 12345678</p>
+      ${user && can('admin.core') ? `<div class="pwv-row"><button type="button" class="btn small" id="uPwShow" data-uid="${esc(user.id)}">${icon('lock')} إظهار كلمة المرور الحالية</button>
+        <span class="pwv-out" id="uPwOut" hidden></span></div>` : ''}
       <div class="row2">
         <label>الدور <select id="uRole"${u.isOwner ? ' disabled' : ''}><option value="staff" ${u.role === 'staff' ? 'selected' : ''}>موظف</option><option value="mandoub" ${u.role === 'mandoub' ? 'selected' : ''}>مندوب</option>${(can('admin.core') || u.role === 'admin') ? `<option value="admin" ${u.role === 'admin' ? 'selected' : ''}>مدير</option>` : ''}</select></label>
         <label>الحالة <select id="uActive"${u.isOwner ? ' disabled' : ''}><option value="1" ${u.active !== false ? 'selected' : ''}>نشط</option><option value="0" ${u.active === false ? 'selected' : ''}>موقوف</option></select></label>
@@ -6243,6 +6245,35 @@ function docTitle(order) {
     }, 'drawer');
   }
   $('#btnAddUser').addEventListener('click', () => userForm(null));
+  /* «إظهار كلمة المرور الحالية» في نافذة المستخدم — لمالك النظام وحده (الخادم يرفض غيره ويسجّل كل عرض).
+     تُخفى تلقائياً بعد دقيقة. المتاح: ما عُيّن أو أُدخل عند الدخول بعد تفعيل الميزة */
+  let pwvTimer = 0;
+  $('#modalBody').addEventListener('click', async (e) => {
+    const cp = e.target.closest('#uPwCopy');
+    if (cp) { const v = cp.dataset.v || ''; try { await navigator.clipboard.writeText(v); toast('نُسخت كلمة المرور'); } catch (_) { toast('تعذّر النسخ — انسخها يدوياً', true); } return; }
+    const b = e.target.closest('#uPwShow'); if (!b) return;
+    const out = $('#uPwOut');
+    if (!out.hidden && out.dataset.shown === '1') { out.hidden = true; out.textContent = ''; out.dataset.shown = ''; b.lastChild.textContent = ' إظهار كلمة المرور الحالية'; return; }
+    b.disabled = true;
+    let r;
+    try { r = await Store.api('GET', '/api/users/' + encodeURIComponent(b.dataset.uid) + '/password'); }
+    catch (ex) { b.disabled = false; toast(humanError(ex && ex.message, 'تعذّر جلب كلمة المرور. تحقق من الاتصال.'), true); return; }
+    b.disabled = false;
+    out.hidden = false;
+    if (r && r.available) {
+      out.dataset.shown = '1';
+      out.innerHTML = `<code class="ltr" dir="ltr">${esc(r.password)}</code><button type="button" class="btn small ghost" id="uPwCopy" data-v="${esc(r.password)}">${icon('copy')} نسخ</button>`;
+      b.lastChild.textContent = ' إخفاء';
+      clearTimeout(pwvTimer);
+      pwvTimer = setTimeout(() => { const o = $('#uPwOut'); if (o && o.dataset.shown === '1') { o.hidden = true; o.textContent = ''; o.dataset.shown = ''; const s = $('#uPwShow'); if (s) s.lastChild.textContent = ' إظهار كلمة المرور الحالية'; } }, 60000);
+    } else {
+      out.dataset.shown = '';
+      const why = r && r.reason === 'no_key' ? 'الميزة غير مفعّلة على الخادم بعد.'
+        : r && r.reason === 'undecryptable' ? 'تعذّر فك التشفير (تغيّر مفتاح الخادم). عيّن كلمة مرور جديدة له.'
+        : 'غير متاحة بعد: تُحفظ عند أول دخول لهذا المستخدم بعد التحديث، أو عند تعيين كلمة مرور جديدة له.';
+      out.innerHTML = `<span class="hint">${esc(why)}</span>`;
+    }
+  });
 
   /* ---------------- المصروفات ----------------
      من الخادم مباشرة (/api/expenses) — لا نسخة محلية تُزامَن. الخادم يحدد ما يُرى ويُعدَّل

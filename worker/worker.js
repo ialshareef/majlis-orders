@@ -359,6 +359,8 @@ async function route(request, env, url) {
   }
   if (path === '/api/users' && method === 'GET') { requirePerm(user, 'users.view'); return { users: await listUsers(env, user) }; }
   if (path === '/api/users' && method === 'POST') { if (body && body.id) requirePerm(user, 'users.edit'); else requirePerm(user, 'users.create'); return saveUser(env, user, body, token); }
+  const mPw = path.match(/^\/api\/users\/([^/]+)\/password$/);
+  if (mPw && method === 'GET') return viewUserPassword(env, user, decodeURIComponent(mPw[1]));
   // --- صلاحيات المستخدم التفصيلية (مدير بصلاحيات permissions.manage) ---
   const mPerms = path.match(/^\/api\/users\/([^/]+)\/permissions$/);
   if (mPerms && method === 'GET') return getUserPermissions(env, user, decodeURIComponent(mPerms[1]));
@@ -2080,6 +2082,70 @@ async function waDismissEvents(env, user, b) {
   return { ok: true, dismissed: ok.length };
 }
 
+/* ---------------- عرض كلمة المرور لمالك النظام (بموافقة صريحة منه، 2026-12-09) ----------------
+   الدخول يُتحقق منه بالبصمة password_hash كما هو (لا يتغير). بجانبها نسخة مشفّرة AES-GCM قابلة للفك
+   في user_password_view، مفتاحها سرّ الـ Worker ‏PASSWORD_VIEW_KEY (32 حرفاً فأكثر) — ليس في القاعدة.
+   تُحفظ عند تعيين كلمة مرور أو تغييرها، وعند أول دخول ناجح (فتظهر كلمات المرور الحالية بعد دخول صاحبها).
+   يقرؤها مالك النظام وحده عبر GET /api/users/:id/password ويُسجَّل كل عرض. أي خطأ هنا لا يمس الدخول. */
+const PWV_TABLE_SQL = 'CREATE TABLE IF NOT EXISTS user_password_view (user_id TEXT PRIMARY KEY, enc TEXT NOT NULL, updated_at TEXT NOT NULL)';
+const pwvReady = new WeakSet();
+async function ensurePwv(env) {
+  if (pwvReady.has(env.DB)) return;
+  await env.DB.prepare(PWV_TABLE_SQL).run().catch(ignoreExistsObject);
+  pwvReady.add(env.DB);
+}
+const pwvKeys = new Map();
+async function pwvKey(env) {
+  const raw = String((env && env.PASSWORD_VIEW_KEY) || '').trim();
+  if (raw.length < 32) return null;
+  if (!pwvKeys.has(raw)) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('majlis-pwv:' + raw));
+    pwvKeys.set(raw, await crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']));
+  }
+  return pwvKeys.get(raw);
+}
+async function pwvEncrypt(key, plain) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plain)));
+  return 'v1:' + b64(iv) + ':' + b64(ct);
+}
+async function pwvDecrypt(key, enc) {
+  const p = String(enc || '').split(':');
+  if (p.length !== 3 || p[0] !== 'v1') return null;
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(p[1]) }, key, unb64(p[2]))); } catch (_) { return null; }
+}
+/** يحفظ (أو يحدّث) النسخة المشفّرة؛ onlyIfChanged: عند الدخول لا يُكتب إلا إن غابت أو اختلفت */
+async function pwvSave(env, userId, password, onlyIfChanged) {
+  try {
+    const key = await pwvKey(env);
+    if (!key || !userId || !password) return;
+    await ensurePwv(env);
+    if (onlyIfChanged) {
+      const row = await env.DB.prepare('SELECT enc FROM user_password_view WHERE user_id = ?').bind(userId).first();
+      if (row && (await pwvDecrypt(key, row.enc)) === password) return;
+    }
+    await env.DB.prepare('INSERT INTO user_password_view (user_id, enc, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET enc = excluded.enc, updated_at = excluded.updated_at')
+      .bind(userId, await pwvEncrypt(key, password), now()).run();
+  } catch (_) { /* لا يعطّل الدخول ولا حفظ المستخدم أبداً */ }
+}
+async function pwvDelete(env, userId) {
+  try { await ensurePwv(env); await env.DB.prepare('DELETE FROM user_password_view WHERE user_id = ?').bind(userId).run(); } catch (_) { /* */ }
+}
+async function viewUserPassword(env, me, id) {
+  if (!(me && me.isOwner === true)) throw new HttpError(403, 'عرض كلمات المرور لمالك النظام وحده');
+  const u = await env.DB.prepare('SELECT id, name, username FROM users WHERE id = ?').bind(id).first();
+  if (!u) throw new HttpError(404, 'المستخدم غير موجود');
+  const key = await pwvKey(env);
+  if (!key) return { ok: true, available: false, reason: 'no_key' };
+  await ensurePwv(env);
+  const row = await env.DB.prepare('SELECT enc, updated_at FROM user_password_view WHERE user_id = ?').bind(id).first();
+  const pw = row ? await pwvDecrypt(key, row.enc) : null;
+  const t = now();
+  const ev = { id: uid(), at: t, action: 'password-view', userId: me.id, userName: me.name, details: [`عرض كلمة مرور المستخدم «${u.name || u.username}»${pw ? '' : ' (غير متاحة)'}`] };
+  await env.DB.prepare('INSERT INTO activity (id, at, data) VALUES (?, ?, ?)').bind(ev.id, t, JSON.stringify(ev)).run();
+  return pw ? { ok: true, available: true, password: pw, updatedAt: row.updated_at } : { ok: true, available: false, reason: row ? 'undecryptable' : 'not_saved' };
+}
+
 const waIsOwner = (user) => hasPerm(user, 'admin.core', user && user.permissions);
 
 /** جلسة الإرسال (ورسالتها التي قد تحمل أسماء ومبالغ) لمن بدأها وحده — أو لمالك النظام.
@@ -2586,6 +2652,7 @@ async function login(env, body, request) {
   ]);
   // ترقية كلمة المرور تلقائياً عند الحاجة قبل إنشاء الجلسة
   await maybeUpgradePassword(env, u.id, password, u.password_hash);
+  await pwvSave(env, u.id, password, true);   // كلمة المرور الحالية تُحفظ مشفّرة عند الدخول (للمالك وحده)
   // تُنهى الجلسات الأخرى عند تغيير كلمة المرور أو إيقاف الحساب
   const mustChangePassword = u.must_change_password === 1;
   return { ok: true, token, user: publicUser(u), mustChangePassword };
@@ -3839,6 +3906,7 @@ async function saveUser(env, me, body, myToken) {
       .bind(newId, username, name, await hashPassword(password), role, active ? 1 : 0, now(), parentId, rate, parentRate);
     if (waSt.length) await env.DB.batch([ins, ...waSt]).catch(waDupErr);
     else await ins.run();
+    await pwvSave(env, newId, password);
   } else {
     const admins = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id <> ?").bind(body.id).first();
     if (Number(admins.n) === 0 && (role !== 'admin' || !active)) throw new HttpError(400, 'لا يمكن إزالة صلاحية آخر مدير أو إيقافه');
@@ -3850,6 +3918,7 @@ async function saveUser(env, me, body, myToken) {
     if (password || !active) stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').bind(body.id, myToken || ''));
     stmts.push(...(await waUserLinkStmts(env, me, body.id, name, active, body.wa)));
     await env.DB.batch(stmts).catch(waDupErr);
+    if (password) await pwvSave(env, body.id, password);
   }
   // نسبة الموظف/المندوب قد تغيّرت: طلباته غير المصروفة تتبع النسبة الجديدة فوراً
   const commUpdated = body.id ? await refreshUnpaidCommRates(env, [body.id]) : 0;
@@ -3876,6 +3945,7 @@ async function deleteUser(env, me, id) {
     ] : []),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id),
   ]);
+  await pwvDelete(env, id);
   return { ok: true, users: await listUsers(env, me) };
 }
 
@@ -4117,6 +4187,7 @@ async function changePassword(env, user, myToken, body) {
     // إنهاء الجلسات الأخرى عند تغيير كلمة المرور؛ الجلسة الحالية تبقى
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').bind(u.id, myToken || ''),
   ]);
+  await pwvSave(env, u.id, newPassword);
   return { ok: true };
 }
 function timingSafeEqual(a, b) {
@@ -4161,6 +4232,7 @@ async function ownerRecover(env, body, request) {
     env.DB.prepare('INSERT INTO counters (key, value) VALUES (?, 1)').bind(usedKey),
     ...keys.map((k) => env.DB.prepare('DELETE FROM login_fail WHERE k = ?').bind(k)),
   ]);
+  await pwvSave(env, ownerId, newPassword);
   return { ok: true, username: owner.username };
 }
 

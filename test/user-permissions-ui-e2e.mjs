@@ -58,6 +58,7 @@ for (const t of ['customer_designs', 'permission_audit', 'expenses', 'activity']
 env.DB.tables.set('user_permissions', [{ user_id: '4', permission: 'permissions.manage', value: 0, updated_by: '1', updated_at: past }]);
 env.ADMIN_INIT_PASSWORD = '';
 env.OWNER_USER_ID = '1'; // المدير 1 مالك النظام؛ المدير الآخر مدير عادي
+env.PASSWORD_VIEW_KEY = 'ui-test-key-0123456789-abcdefghijklmnop';   // عرض كلمة المرور للمالك
 /* D1 الوهمية لا تدعم lower(col) ولا IS NOT فتتجاهل الشرط (الدخول يعيد المدير دائماً،
    وفحص تكرار الاسم يجد المستخدم نفسه). أسماء المستخدمين هنا بأحرف صغيرة والتعديل دائماً
    بمعرّف، فالصيغة المبسّطة مكافئة — داخل هذا الاختبار فقط. */
@@ -363,6 +364,15 @@ try {
   // تجزئة جديدة بصيغة PBKDF2 تختلف عن القديمة، ولم تُخزَّن كلمة المرور نصاً
   const row = env.DB.tables.get('users').find((x) => x.id === '2');
   ok(row && row.password_hash !== H && /^pbkdf2\$100000\$/.test(row.password_hash) && !String(row.password_hash).includes('Good#Pass2026'), 'pw: الخادم حفظ تجزئة كلمة المرور الجديدة (لا نصاً)', row && row.password_hash.slice(0, 16));
+  // المالك: «إظهار كلمة المرور الحالية» يعرض الكلمة المحفوظة، ويُخفيها الزر نفسه
+  await openUser(page, '2'); await sleep(600);
+  await page.evaluate(() => document.getElementById('uPwShow').click());
+  await page.waitForFunction(() => !document.getElementById('uPwOut').hidden && document.getElementById('uPwOut').textContent.trim(), { timeout: 8000 });
+  const shown = await page.evaluate(() => ({ code: (document.querySelector('#uPwOut code') || {}).textContent || '', txt: document.getElementById('uPwOut').innerText }));
+  await page.evaluate(() => document.getElementById('uPwShow').click()); await sleep(200);
+  const hidden = await page.evaluate(() => document.getElementById('uPwOut').hidden);
+  ok(shown.code === 'Good#Pass2026' && hidden, 'pw: المالك يرى كلمة المرور الحالية بزر «إظهار» ثم يخفيها', shown);
+  await page.evaluate(() => document.getElementById('modalClose').click()); await sleep(300);
 } catch (e) {
   fail++; console.log('FAIL  تعذّر إكمال سيناريو تغيير كلمة المرور  -> ' + String(e && e.message).split('\n')[0]);
 }
