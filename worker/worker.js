@@ -453,13 +453,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.52';
+const UPDATE_FALLBACK_VERSION = '1.1.53';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'a0ffbfce680ad1a861030cded48d60e75d5c5df1d7e3253900bb31d94cb70779';
+const UPDATE_FALLBACK_SHA256 = '77565c3f7f75843953b55dadff5323cdf4f5a28fabe9def4dccf7c7da7fae381';
 const UPDATE_FALLBACK_NOTES = [
-  'المصروفات في الجوال: المبالغ في عمود واحد أعلى يسار كل بطاقة يسهل تتبّعها',
-  'المصروفات بالأحمر «−» والاستلامات بالأخضر «+»',
+  'زر «إظهار» لكلمة المرور عند إضافة مستخدم أو تغيير كلمة مروره',
+  'المصروفات في الجوال: المبالغ في عمود واحد يسهل تتبّعها',
 ];
 
 function versionCodeOfName(v) {
