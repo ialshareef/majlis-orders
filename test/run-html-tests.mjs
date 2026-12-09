@@ -101,7 +101,7 @@ for (const name of tests) {
     while (Date.now() < deadline) {
       const snap = await snapNow();
       if (snap) {
-        log = snap.log || '';
+        log = (snap.log || '') + (snap.rep ? '\n' + snap.rep : '');   // سطور FAIL من #rep تُطبع أيضاً: كانت تُخفى فيُجهل أي فحص فشل
         if (isDone(snap.title, snap.rep, snap.res)) {
           const c = counts((snap.rep || '') + '\n' + (snap.log || ''));
           outcome = (c.pass + c.fail > 0) ? c : fallback(snap.title, snap.rep, snap.res);
