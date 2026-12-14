@@ -148,6 +148,13 @@ try {
   ok(f && /^dues-حسين-/.test(f.name) && f.head === '%PDF-' && f.size > 5000, 'كشف PDF: ملف PDF حقيقي باسم الموظف', f);
   // الجوال: بلا تمرير أفقي
   await P.setViewport({ width: 375, height: 812 }); await sleep(500);
+  // زر «مستحقات الموظفين» أعلى الصفحة ظاهر ويوصل للبطاقة
+  await P.evaluate(() => window.scrollTo(0, 0)); await sleep(200);
+  if (process.env.DUES_SHOT) await P.screenshot({ path: process.env.DUES_SHOT });
+  const go = await P.evaluate(() => { const b = document.getElementById('btnDuesGo'), r = b.getBoundingClientRect(); return { vis: !b.hidden && r.height > 0 && r.top < innerHeight, txt: b.textContent.replace(/\s+/g, ' ').trim() }; });
+  await click(P, '#btnDuesGo'); await sleep(900);
+  const at = await P.evaluate(() => Math.round(document.getElementById('duesBox').getBoundingClientRect().top));
+  ok(go.vis && /مستحقات الموظفين/.test(go.txt) && at >= 0 && at < 300, 'الجوال: زر «مستحقات الموظفين» أعلى الصفحة يوصل للبطاقة مباشرة', { go, at });
   const ov = await P.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll('#duesBox *')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > w + 1).map((e) => e.tagName + '.' + e.className).slice(0, 4); });
   ok(!ov.length, 'الجوال 375px: بطاقة المستحقات بلا تمرير أفقي', ov);
   await P.setViewport({ width: 1280, height: 900 }); await sleep(300);

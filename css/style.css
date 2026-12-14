@@ -4216,3 +4216,8 @@ input[data-est="1"] { background: var(--warn-soft); }
 .due-pay { padding: 8px 0; border-top: 1px solid var(--line-soft); display: grid; gap: 4px; }
 .due-pay > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .due-pay-total { font-size: 1.05rem; }
+
+/* زر «مستحقات الموظفين» أعلى صفحة المصروفات: عدّاد غير المصروف بجانب النص */
+#btnDuesGo { position: relative; }
+#btnDuesGo .dues-badge { position: static; margin-inline-start: 4px; }
+@media (max-width: 960px) { #page-expenses .page-head .actions { flex-wrap: wrap; } #btnDuesGo { flex: 1 1 100%; justify-content: center; order: 3; } }

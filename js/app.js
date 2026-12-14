@@ -6372,6 +6372,7 @@ function docTitle(order) {
     if (!canPage('expenses')) return;
     $('#btnAddExpense').hidden = !canAny('expenses.add_own', 'expenses.add_all');
     $('#btnAddReceipt').hidden = !canAny('expenses.add_own', 'expenses.add_all');
+    $('#btnDuesGo').hidden = !canAny('expenses.view_own', 'expenses.view_all');
     loadCustody().then(() => { if (document.body.dataset.page === 'expenses') { renderCustodyBox(); renderExpensesTable(); } }).catch(() => {});
     const err = $('#expErr');
     err.hidden = true;
@@ -6406,8 +6407,16 @@ function docTitle(order) {
     return [...m.values()].map((p) => ({ ...p, dueSum: money(p.due.reduce((s, d) => s + num(d.amount), 0)), paidSum: money(p.paid.reduce((s, d) => s + num(d.amount), 0)) }))
       .sort((a, b) => b.dueSum - a.dueSum || a.name.localeCompare(b.name, 'ar'));
   };
+  /* زر «مستحقات الموظفين» أعلى الصفحة: البطاقة تحت العهدة وكشفها طويل في الجوال، فالزر يوصل إليها مباشرة
+     ويعرض عدد المستحقات غير المصروفة */
+  $('#btnDuesGo').addEventListener('click', () => {
+    const box = $('#duesBox');
+    if (box && !box.hidden) { box.scrollIntoView({ behavior: smoothScroll(), block: 'start' }); return; }
+    if (can('expenses.add_all')) dueForm(null); else toast('لا توجد مستحقات مسجّلة لك بعد', 'info');
+  });
   function renderDuesBox() {
     const box = $('#duesBox');
+    { const n = duesList.filter((d) => d.status !== 'paid').length, bd = $('#duesBadge'); if (bd) { bd.textContent = n || ''; bd.hidden = !n; } }
     if (!box) return;
     if (!canAny('expenses.view_own', 'expenses.view_all')) { box.hidden = true; return; }
     const manage = can('expenses.add_all');
