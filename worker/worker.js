@@ -401,6 +401,14 @@ async function route(request, env, url) {
   const mCus = path.match(/^\/api\/custody\/([^/]+)$/);
   if (mCus && method === 'PUT') { requireAnyPerm(user, ['expenses.edit_own', 'expenses.edit_all']); return updateCustody(env, user, decodeURIComponent(mCus[1]), body); }
   if (mCus && method === 'DELETE') { requireAnyPerm(user, ['expenses.delete_own', 'expenses.delete_all']); return deleteCustody(env, user, decodeURIComponent(mCus[1])); }
+  // --- مستحقات الموظفين: العرض بصلاحيات عرض المصروفات (‎_own لمستحقاتك)، والتسجيل والصرف والتعديل للإدارة (‎_all) ---
+  if (path === '/api/dues' && method === 'GET') { requireAnyPerm(user, ['expenses.view_own', 'expenses.view_all']); return listDues(env, user); }
+  if (path === '/api/dues' && method === 'POST') { requirePerm(user, 'expenses.add_all'); return saveDue(env, user, body); }
+  if (path === '/api/dues/pay' && method === 'POST') { requirePerm(user, 'expenses.add_all'); return payDues(env, user, body); }
+  if (path === '/api/dues/unpay' && method === 'POST') { requirePerm(user, 'expenses.delete_all'); return unpayDues(env, user, body); }
+  const mDue = path.match(/^\/api\/dues\/([^/]+)$/);
+  if (mDue && method === 'PUT') { requirePerm(user, 'expenses.edit_all'); return updateDue(env, user, decodeURIComponent(mDue[1]), body); }
+  if (mDue && method === 'DELETE') { requirePerm(user, 'expenses.delete_all'); return deleteDue(env, user, decodeURIComponent(mDue[1])); }
   if (path === '/api/reports/expenses-summary' && method === 'GET') {
     requireAnyPerm(user, ['expenses.view_own', 'expenses.view_all']);
     return expensesSummary(env, user, new URL(request.url).searchParams);
@@ -1481,6 +1489,132 @@ async function deleteCustody(env, user, id) {
   return { ok: true };
 }
 
+/* ---------------- مستحقات الموظفين (الهجرة 011، بموافقة المالك 2026-12-14) ----------------
+   أتعاب يستحقها موظف (مشوار، مهمة) تُسجَّل الآن وتُصرف لاحقاً. غير المصروف لا يُحسب مصروفاً. الصرف يُعلّمها
+   مصروفة ويُنشئ في الدفعة نفسها مصروفاً باسم من صرف (فيُخصم من عهدته) لكل طلب مرتبط (أو بلا طلب)، فيدخل
+   تكلفة الطلب وتقارير المصروفات تلقائياً. حذف ذلك المصروف أو «إلغاء الصرف» يعيدها غير مصروفة. */
+const DUES_TABLE_SQL = "CREATE TABLE IF NOT EXISTS staff_dues (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, note TEXT NOT NULL, due_date TEXT NOT NULL, order_id TEXT, status TEXT NOT NULL DEFAULT 'due', paid_at TEXT, paid_by TEXT, expense_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)";
+const duesReady = new WeakSet();
+async function ensureDues(env) {
+  if (duesReady.has(env.DB)) return;
+  await env.DB.prepare(DUES_TABLE_SQL).run().catch(ignoreExistsObject);
+  duesReady.add(env.DB);
+}
+const DUE_MAX = 1000000;
+const DUE_CATEGORY = 'أتعاب ومشاوير';
+async function cleanDue(env, body, row) {
+  const b = body && typeof body === 'object' ? body : {};
+  const pick = (k, fb) => (b[k] !== undefined ? b[k] : fb);
+  const amount = Number(pick('amount', row ? row.amount : NaN));
+  const note = String(pick('note', row ? row.note : '') || '').trim().slice(0, 200);
+  const dueDate = String(pick('due_date', row ? row.due_date : now().slice(0, 10)) || '').trim();
+  let orderId = pick('order_id', row ? row.order_id : null);
+  orderId = orderId ? String(orderId).slice(0, 64) : null;
+  if (!note) throw new HttpError(400, 'البيان مطلوب (مثال: مشوار توصيل للطلب #1150)');
+  if (!Number.isFinite(amount) || amount <= 0 || amount > DUE_MAX) throw new HttpError(400, 'مبلغ غير صحيح — أدخل مبلغاً أكبر من صفر');
+  if (!EXPENSE_DATE_RE.test(dueDate) || isNaN(Date.parse(dueDate))) throw new HttpError(400, 'تاريخ غير صالح');
+  if (orderId && !(await env.DB.prepare('SELECT id FROM orders WHERE id = ?').bind(orderId).first())) throw new HttpError(400, 'الطلب المرتبط غير موجود');
+  return { amount: Math.round(amount * 100) / 100, note, dueDate, orderId };
+}
+async function listDues(env, user) {
+  await ensureDues(env);
+  const all = hasPerm(user, 'expenses.view_all', user.permissions);
+  const r = all ? await env.DB.prepare('SELECT * FROM staff_dues ORDER BY due_date DESC, created_at DESC').all()
+    : await env.DB.prepare('SELECT * FROM staff_dues WHERE user_id = ? ORDER BY due_date DESC, created_at DESC').bind(user.id).all();
+  const rows = r.results || [];
+  const names = new Map(((await env.DB.prepare('SELECT id, name FROM users').all()).results || []).map((u) => [u.id, u.name]));
+  const oids = [...new Set(rows.map((x) => x.order_id).filter(Boolean))];
+  const nums = new Map();
+  for (let i = 0; i < oids.length; i += 50) {
+    const c = oids.slice(i, i + 50);
+    ((await env.DB.prepare(`SELECT id, number FROM orders WHERE id IN (${c.map(() => '?').join(',')})`).bind(...c).all()).results || []).forEach((o) => nums.set(o.id, o.number));
+  }
+  const manage = hasPerm(user, 'expenses.add_all', user.permissions);
+  return { ok: true, dues: rows.map((x) => ({ id: x.id, user_id: x.user_id, user_name: names.get(x.user_id) || '', amount: Number(x.amount) || 0, note: x.note, due_date: x.due_date,
+    order_id: x.order_id || null, order_number: x.order_id ? (nums.get(x.order_id) ?? null) : null, status: x.status === 'paid' ? 'paid' : 'due',
+    paid_at: x.paid_at || null, paid_by_name: x.paid_by ? (names.get(x.paid_by) || '') : '', expense_id: x.expense_id || null,
+    created_by_name: names.get(x.created_by) || '', created_at: x.created_at,
+    can_edit: x.status !== 'paid' && manage && hasPerm(user, 'expenses.edit_all', user.permissions),
+    can_delete: x.status !== 'paid' && manage && hasPerm(user, 'expenses.delete_all', user.permissions),
+    can_unpay: x.status === 'paid' && hasPerm(user, 'expenses.delete_all', user.permissions) })) };
+}
+async function saveDue(env, user, body) {
+  await ensureDues(env);
+  const uidv = String((body && body.user_id) || '');
+  const u = uidv ? await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(uidv).first() : null;
+  if (!u) throw new HttpError(400, 'اختر الموظف');
+  const f = await cleanDue(env, body, null);
+  const id = uid(), t = now();
+  await env.DB.prepare('INSERT INTO staff_dues (id, user_id, amount, note, due_date, order_id, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, u.id, f.amount, f.note, f.dueDate, f.orderId, 'due', user.id, t, t).run();
+  return { ok: true, id };
+}
+async function updateDue(env, user, id, body) {
+  await ensureDues(env);
+  const row = await env.DB.prepare('SELECT * FROM staff_dues WHERE id = ?').bind(id).first();
+  if (!row) throw new HttpError(404, 'المستحق غير موجود');
+  if (row.status === 'paid') throw new HttpError(400, 'المستحق مصروف — ألغِ الصرف أولاً لتعديله');
+  const f = await cleanDue(env, body, row);
+  await env.DB.prepare('UPDATE staff_dues SET amount = ?, note = ?, due_date = ?, order_id = ?, updated_at = ? WHERE id = ?').bind(f.amount, f.note, f.dueDate, f.orderId, now(), id).run();
+  return { ok: true };
+}
+async function deleteDue(env, user, id) {
+  await ensureDues(env);
+  const row = await env.DB.prepare('SELECT * FROM staff_dues WHERE id = ?').bind(id).first();
+  if (!row) throw new HttpError(404, 'المستحق غير موجود');
+  if (row.status === 'paid') throw new HttpError(400, 'المستحق مصروف — ألغِ الصرف أولاً لحذفه');
+  await env.DB.prepare('DELETE FROM staff_dues WHERE id = ?').bind(id).run();
+  return { ok: true };
+}
+/** صرف مستحقات موظف واحد: مصروف لكل طلب مرتبط (وواحد لغير المرتبط) باسم من صرف، في دفعة واحدة مع تعليمها مصروفة */
+async function payDues(env, user, body) {
+  await ensureDues(env);
+  const ids = [...new Set((Array.isArray(body && body.ids) ? body.ids : []).map((x) => String(x || '')).filter(Boolean))].slice(0, 300);
+  if (!ids.length) throw new HttpError(400, 'اختر المستحقات المراد صرفها');
+  const payDate = String((body && body.pay_date) || now().slice(0, 10)).trim();
+  if (!EXPENSE_DATE_RE.test(payDate) || isNaN(Date.parse(payDate))) throw new HttpError(400, 'تاريخ غير صالح');
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const c = ids.slice(i, i + 50);
+    rows.push(...(((await env.DB.prepare(`SELECT * FROM staff_dues WHERE id IN (${c.map(() => '?').join(',')})`).bind(...c).all()).results) || []));
+  }
+  if (rows.length !== ids.length) throw new HttpError(404, 'بعض المستحقات غير موجودة — حدّث الصفحة');
+  if (rows.some((r) => r.status === 'paid')) throw new HttpError(409, 'بعض المستحقات صُرفت من قبل — حدّث الصفحة');
+  const who = new Set(rows.map((r) => r.user_id));
+  if (who.size !== 1) throw new HttpError(400, 'اصرف مستحقات موظف واحد في كل مرة');
+  const emp = await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(rows[0].user_id).first();
+  const empName = (emp && emp.name) || 'موظف';
+  const groups = new Map();
+  rows.forEach((r) => { const k = r.order_id || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  const t = now(), st = [], expenses = [];
+  for (const [oid, list] of groups) {
+    const amount = Math.round(list.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) / 100;
+    const eid = uid();
+    const name = `أتعاب — ${empName}` + (list.length > 1 ? ` (${list.length})` : '');
+    const note = list.map((r) => `${r.due_date}: ${r.note} (${Number(r.amount)})`).join(' • ').slice(0, 500);
+    st.push(env.DB.prepare('INSERT INTO expenses (id, name, amount, category, note, created_by, created_at, updated_at, expense_date, order_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(eid, name, amount, DUE_CATEGORY, note, user.id, t, t, payDate, oid || null));
+    list.forEach((r) => st.push(env.DB.prepare("UPDATE staff_dues SET status = 'paid', paid_at = ?, paid_by = ?, expense_id = ?, updated_at = ? WHERE id = ? AND status = 'due'").bind(payDate, user.id, eid, t, r.id)));
+    expenses.push({ id: eid, amount, order_id: oid || null });
+  }
+  await env.DB.batch(st);
+  const total = Math.round(expenses.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  return { ok: true, paid: rows.length, total, expenses };
+}
+/** إلغاء صرف: يحذف المصروف الذي أنشأه الصرف ويعيد مستحقاته غير مصروفة */
+async function unpayDues(env, user, body) {
+  await ensureDues(env);
+  const eid = String((body && body.expense_id) || '');
+  if (!eid) throw new HttpError(400, 'صرف غير محدد');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM staff_dues WHERE expense_id = ?').bind(eid).first();
+  if (!n || !Number(n.n)) throw new HttpError(404, 'الصرف غير موجود');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(eid),
+    env.DB.prepare("UPDATE staff_dues SET status = 'due', paid_at = NULL, paid_by = NULL, expense_id = NULL, updated_at = ? WHERE expense_id = ?").bind(now(), eid),
+  ]);
+  return { ok: true, restored: Number(n.n) };
+}
+
 /** التحقق من حقول المصروف (جديد أو تعديل فوق صف قائم) */
 async function cleanExpense(env, user, body, row) {
   const b = body && typeof body === 'object' ? body : {};
@@ -1557,6 +1691,8 @@ async function deleteExpense(env, user, id) {
   if (!row) throw new HttpError(404, 'المصروف غير موجود');
   if (!expPerm(user, 'delete', row)) throw new HttpError(403, 'غير مصرح');
   await env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(id).run();
+  // مصروف أنشأه صرف مستحقات: تعود مستحقاته «غير مصروفة» (لا تبقى مصروفة بلا مصروف)
+  try { await ensureDues(env); await env.DB.prepare("UPDATE staff_dues SET status = 'due', paid_at = NULL, paid_by = NULL, expense_id = NULL, updated_at = ? WHERE expense_id = ?").bind(now(), id).run(); } catch (_) { /* */ }
   return { ok: true };
 }
 

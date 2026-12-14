@@ -4195,3 +4195,24 @@ input[data-est="1"] { background: var(--warn-soft); }
 .pwv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
 .pwv-out { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .pwv-out code { font-size: 1rem; font-weight: 700; padding: 4px 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); user-select: all; overflow-wrap: anywhere; }
+
+/* مستحقات الموظفين */
+.dues-box { margin-top: 14px; }
+.dues-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.due-person { border: 1px solid var(--line-soft); border-radius: var(--r); padding: 10px 12px; margin-top: 10px; background: var(--surface-2); }
+.due-ph { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.due-sums { display: inline-flex; gap: 6px 14px; flex-wrap: wrap; align-items: baseline; font-size: .9rem; }
+.due-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.due-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-soft); min-width: 0; }
+.due-row:first-child { border-top: 0; }
+.due-chk { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.due-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.due-main b { overflow-wrap: anywhere; }
+.due-main small { color: var(--ink-3); font-size: .8rem; }
+.due-amt { flex: none; color: var(--warn); font-variant-numeric: tabular-nums; }
+.due-actions { margin-top: 8px; }
+.due-hist { margin-top: 8px; }
+.due-hist > summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; color: var(--ink-2); }
+.due-pay { padding: 8px 0; border-top: 1px solid var(--line-soft); display: grid; gap: 4px; }
+.due-pay > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.due-pay-total { font-size: 1.05rem; }
