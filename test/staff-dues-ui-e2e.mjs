@@ -102,7 +102,8 @@ const vis = (page, sel) => page.evaluate((s) => { const el = document.querySelec
 const setVal = (page, sel, v) => page.evaluate((s, val) => { const el = document.querySelector(s); el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, sel, v);
 const modalOpen = (page) => page.evaluate(() => !document.getElementById('modal').hidden);
 const waitModalClosed = (page) => page.waitForFunction(() => document.getElementById('modal').hidden, { timeout: 10000 });
-const goExp = async (page) => { await page.evaluate(() => document.querySelector('#mainNav [data-page="expenses"]').click()); await page.waitForFunction(() => { const b = document.getElementById('duesBox'); return b && !b.hidden && /مستحقات الموظفين/.test(b.textContent); }, { timeout: 15000 }); await sleep(400); };
+const goDues = async (page) => { await page.evaluate(() => document.querySelector('#mainNav [data-page="dues"]').click()); await page.waitForFunction(() => document.getElementById('page-dues').classList.contains('active') && !/جارٍ تحميل/.test(document.getElementById('duesBox').textContent), { timeout: 15000 }); await sleep(400); };
+const goExp = async (page) => { await page.evaluate(() => document.querySelector('#mainNav [data-page="expenses"]').click()); await sleep(1500); };
 const addDue = async (page, note, amount, withOrder) => {
   await click(page, '#dueAdd'); await page.waitForSelector('#duNote', { visible: true });
   await page.evaluate((n, a, o) => { const s = document.getElementById('duUser'); s.value = '2'; document.getElementById('duNote').value = n; document.getElementById('duAmount').value = a; if (o) document.getElementById('duOrder').value = 'o1'; }, note, amount, withOrder);
@@ -110,12 +111,13 @@ const addDue = async (page, note, amount, withOrder) => {
 };
 try {
   const { page: P } = await loginPage('owner');
-  await goExp(P);
+  ok(await vis(P, '#mainNav [data-page="dues"]'), 'القائمة: قسم «مستحقات الموظفين» مستقل تحت «المصروفات والعهدة»');
+  await goDues(P);
   await addDue(P, 'مشوار توصيل للعميل', '50', true);
   await addDue(P, 'مشوار شراء قماش', '30', false);
   const db1 = DB.db.prepare("SELECT * FROM staff_dues ORDER BY amount DESC").all();
   ok(db1.length === 2 && db1[0].user_id === '2' && db1[0].order_id === 'o1' && db1[1].order_id === null && db1.every((d) => d.status === 'due'), 'التسجيل من الشاشة: مستحقان لحسين (أحدهما مرتبط بالطلب #1150) غير مصروفين', db1.map((d) => [d.note, d.amount, d.order_id]));
-  const t1 = (await txt(P, '#duesBox')).replace(/\s+/g, ' ');
+  const t1 = (await txt(P, '#page-dues')).replace(/\s+/g, ' ');
   ok(/حسين/.test(t1) && /له غير مصروف 80\.00/.test(t1) && /الطلب #1150/.test(t1) && DB.db.prepare('SELECT COUNT(*) n FROM expenses').get().n === 0, 'البطاقة: «له غير مصروف 80.00» والطلب ظاهر، ولا مصروف بعد', t1.slice(0, 300));
   ok(await vis(P, '[data-duewa="2"]') && await vis(P, '[data-duepdf="2"]'), 'كشف PDF بجانبه «مشاركة الكشف واتساب»');
   // التحديد يغيّر المجموع
@@ -123,14 +125,29 @@ try {
   const s1 = await txt(P, '[data-duesum="2"]');
   await P.evaluate(() => { const c = [...document.querySelectorAll('.due-chk')].find((x) => x.dataset.amt === '30'); c.checked = true; c.dispatchEvent(new Event('change')); });
   ok(s1 === '50.00' && (await txt(P, '[data-duesum="2"]')) === '80.00', 'مجموع «صرف المحدد» يتحدث مع التحديد (50 ثم 80)', s1);
-  // الصرف
+  // تكلفة الطلب: المستحق المرتبط (50) في ملخص الطلب فوراً قبل الصرف
+  await P.evaluate(() => document.querySelector('#mainNav [data-page="orders"]').click()); await sleep(1200);
+  await P.evaluate(() => document.querySelector('[data-sum="o1"]').click()); await sleep(1500);
+  const sm = (await txt(P, '#modal')).replace(/\s+/g, ' ');
+  ok(/أتعاب ومشاوير الموظفين/.test(sm) && /أتعاب حسين — مشوار توصيل للعميل/.test(sm) && /غير مصروف/.test(sm) && /-50\.00/.test(sm), 'ملخص الطلب #1150: «أتعاب ومشاوير الموظفين» (50) ضمن التكاليف قبل الصرف', sm.slice(0, 400));
+  await P.evaluate(() => document.getElementById('modalClose').click()); await sleep(300);
+  await goDues(P);
+  // صرف مستحق واحد فقط (30) بزره
+  await P.evaluate(() => { const r = [...document.querySelectorAll('.due-row')].find((x) => /شراء قماش/.test(x.textContent)); r.querySelector('[data-duepay1]').click(); });
+  await P.waitForSelector('#dpOk', { visible: true });
+  ok(/30\.00/.test(await txt(P, '#modalBody')) && !/مشوار توصيل/.test(await txt(P, '#modalBody')), 'زر «صرف» بجانب المستحق يصرفه وحده (30)');
+  await click(P, '#dpOk'); await waitModalClosed(P); await sleep(1500);
+  ok(DB.db.prepare("SELECT COUNT(*) n FROM staff_dues WHERE status = 'paid'").get().n === 1 && DB.db.prepare('SELECT COUNT(*) n FROM expenses').get().n === 1, 'صُرف مستحق واحد فقط وبقي الآخر غير مصروف');
+  // ثم صرف الباقي
   await click(P, '[data-duepay="2"]'); await P.waitForSelector('#dpOk', { visible: true });
-  ok(/80\.00/.test(await txt(P, '#modalBody')), 'نافذة الصرف تعرض المبلغ 80.00');
+  ok(/50\.00/.test(await txt(P, '#modalBody')), 'نافذة الصرف تعرض المتبقي 50.00');
   await click(P, '#dpOk'); await waitModalClosed(P); await sleep(1500);
   const ex = DB.db.prepare('SELECT * FROM expenses ORDER BY amount DESC').all();
   ok(ex.length === 2 && ex[0].amount === 50 && ex[0].order_id === 'o1' && ex[1].amount === 30 && ex.every((e) => e.created_by === '1' && e.category === 'أتعاب ومشاوير'), 'بعد الصرف: مصروفان في الخادم (50 للطلب و30) باسم من صرف', ex.map((e) => [e.name, e.amount, e.order_id]));
-  const rowsTxt = (await txt(P, '#expensesTable tbody')).replace(/\s+/g, ' ');
   const t2 = (await txt(P, '#duesBox')).replace(/\s+/g, ' ');
+  await goExp(P);
+  const rowsTxt = (await txt(P, '#expensesTable tbody')).replace(/\s+/g, ' ');
+  await goDues(P);
   ok(/أتعاب — حسين/.test(rowsTxt) && /له غير مصروف 0\.00/.test(t2) && /صُرف 80\.00/.test(t2) && /سجل الصرف \(2\)/.test(t2), 'الشاشة: المصروف ظاهر في قائمة المصروفات، والمستحق صار «صُرف 80.00» في السجل', { rowsTxt: rowsTxt.slice(0, 200), t2: t2.slice(0, 250) });
   // كشف PDF: ملف حقيقي يُنزَّل باسم الموظف
   await P.evaluate(() => {
@@ -148,13 +165,7 @@ try {
   ok(f && /^dues-حسين-/.test(f.name) && f.head === '%PDF-' && f.size > 5000, 'كشف PDF: ملف PDF حقيقي باسم الموظف', f);
   // الجوال: بلا تمرير أفقي
   await P.setViewport({ width: 375, height: 812 }); await sleep(500);
-  // زر «مستحقات الموظفين» أعلى الصفحة ظاهر ويوصل للبطاقة
-  await P.evaluate(() => window.scrollTo(0, 0)); await sleep(200);
-  if (process.env.DUES_SHOT) await P.screenshot({ path: process.env.DUES_SHOT });
-  const go = await P.evaluate(() => { const b = document.getElementById('btnDuesGo'), r = b.getBoundingClientRect(); return { vis: !b.hidden && r.height > 0 && r.top < innerHeight, txt: b.textContent.replace(/\s+/g, ' ').trim() }; });
-  await click(P, '#btnDuesGo'); await sleep(900);
-  const at = await P.evaluate(() => Math.round(document.getElementById('duesBox').getBoundingClientRect().top));
-  ok(go.vis && /مستحقات الموظفين/.test(go.txt) && at >= 0 && at < 300, 'الجوال: زر «مستحقات الموظفين» أعلى الصفحة يوصل للبطاقة مباشرة', { go, at });
+  if (process.env.DUES_SHOT) { await P.evaluate(() => { document.querySelectorAll('.hj-dim, .toast').forEach((e) => { e.style.display = 'none'; }); window.scrollTo(0, 0); }); await sleep(300); await P.screenshot({ path: process.env.DUES_SHOT }); }
   const ov = await P.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll('#duesBox *')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > w + 1).map((e) => e.tagName + '.' + e.className).slice(0, 4); });
   ok(!ov.length, 'الجوال 375px: بطاقة المستحقات بلا تمرير أفقي', ov);
   await P.setViewport({ width: 1280, height: 900 }); await sleep(300);
@@ -165,9 +176,9 @@ try {
   await P.browserContext().close();
   // المندوب: يرى مستحقاته للاطلاع فقط
   const { page: M } = await loginPage('husain');
-  await goExp(M);
+  await goDues(M);
   const mt = (await txt(M, '#duesBox')).replace(/\s+/g, ' ');
-  ok(/له غير مصروف/.test(mt) && !(await M.evaluate(() => !!document.querySelector('#dueAdd, .due-chk, [data-duepay], [data-dueedit], [data-dueunpay]'))), 'المندوب: يرى مستحقاته بلا أزرار تسجيل أو صرف أو تعديل', mt.slice(0, 200));
+  ok(/له غير مصروف/.test(mt) && !(await M.evaluate(() => !!document.querySelector('.due-chk, [data-duepay], [data-duepay1], [data-dueedit], [data-dueunpay]'))) && (await M.evaluate(() => document.getElementById('dueAdd').hidden)), 'المندوب: يرى مستحقاته بلا أزرار تسجيل أو صرف أو تعديل', mt.slice(0, 200));
   await M.browserContext().close();
 } catch (e) {
   fail++; console.log('FAIL  استثناء: ' + (e && e.stack || e));

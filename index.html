@@ -185,6 +185,7 @@
         <button type="button" data-page="customers" title="العملاء"><svg><use href="#i-user"/></svg><span>العملاء</span></button>
         <span class="sb-group">المال والمتابعة</span>
         <button type="button" data-page="expenses" title="المصروفات والعهدة" hidden><svg><use href="#i-wallet"/></svg><span>المصروفات والعهدة</span></button>
+        <button type="button" data-page="dues" title="مستحقات الموظفين" hidden><svg><use href="#i-users"/></svg><span>مستحقات الموظفين</span><span class="notif-badge" id="duesNavBadge" hidden></span></button>
         <button type="button" data-page="mandoubs" data-admin title="المناديب والعمولات"><svg><use href="#i-truck"/></svg><span>المناديب والعمولات</span></button>
         <span class="sb-group">التقارير والتواصل</span>
         <!-- قسم واحد بتبويبات: التقارير الجاهزة، لوحة الأرقام (ذكاء الأعمال)، زيارات الموقع -->
@@ -865,10 +866,9 @@
     <section id="page-expenses" class="page">
       <header class="page-head">
         <div class="ph-title"><h2>المصروفات والعهدة</h2><p>سجّل ما تستلمه (العهدة) وما تصرفه منه: نقل، مشتريات، أجور… — مستقلة عن تكاليف أصناف الطلبات.</p></div>
-        <div class="actions"><button id="btnDuesGo" class="btn" type="button" hidden><svg><use href="#i-users"/></svg> مستحقات الموظفين <span class="notif-badge dues-badge" id="duesBadge" hidden></span></button><button id="btnAddReceipt" class="btn" hidden><svg><use href="#i-wallet"/></svg> تسجيل استلام</button><button id="btnAddExpense" class="btn primary" hidden><svg><use href="#i-plus"/></svg> إضافة مصروف</button></div>
+        <div class="actions"><button id="btnAddReceipt" class="btn" hidden><svg><use href="#i-wallet"/></svg> تسجيل استلام</button><button id="btnAddExpense" class="btn primary" hidden><svg><use href="#i-plus"/></svg> إضافة مصروف</button></div>
       </header>
       <div class="card cust-box" id="custBox" hidden></div>
-      <div class="card dues-box" id="duesBox" hidden></div>
       <div class="card exp-filters">
         <label class="date-f">من <input id="expFrom" type="date" aria-label="من تاريخ"></label>
         <label class="date-f">إلى <input id="expTo" type="date" aria-label="إلى تاريخ"></label>
@@ -889,6 +889,15 @@
     </section>
 
     <!-- ============ إشعارات واتساب (بصلاحيات notifications.whatsapp.*) ============ -->
+    <section id="page-dues" class="page">
+      <header class="page-head">
+        <div class="ph-title"><h2>مستحقات الموظفين</h2><p>أتعاب ومشاوير تُسجَّل الآن وتُصرف لاحقاً — المرتبط بطلب يدخل تكلفته فوراً، و«صرف» يسجّله مصروفاً.</p></div>
+        <div class="actions"><select id="duesUser" aria-label="تصفية حسب الموظف" hidden><option value="">كل الموظفين</option></select><button id="dueAdd" class="btn primary" type="button" hidden><svg><use href="#i-plus"/></svg> تسجيل مستحق</button></div>
+      </header>
+      <div class="stats-row" id="duesStats"></div>
+      <div class="dues-box" id="duesBox"></div>
+    </section>
+
     <section id="page-whatsapp" class="page">
       <header class="page-head">
         <div class="ph-title"><h2>إشعارات واتساب</h2><p>تنبيهات يدوية مجانية عبر روابط wa.me: النظام يجهّز الرسالة ويفتح محادثة المستلم، وأنت تضغط «إرسال» في واتساب بنفسك.</p></div>

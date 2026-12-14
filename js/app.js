@@ -396,6 +396,7 @@
     bi: () => canAny('reports.view_own', 'reports.view_all'),
     designs: () => can('designs.view'),
     expenses: () => canAny('expenses.view_own', 'expenses.view_all'),
+    dues: () => canAny('expenses.view_own', 'expenses.view_all'),
     whatsapp: () => canAny('notifications.whatsapp.view', 'notifications.whatsapp.manage', 'notifications.whatsapp.send'),
     reports: () => canAny('reports.view_own', 'reports.view_all'),
     visits: () => can('admin.core'),
@@ -640,6 +641,7 @@
     if (name === 'items') renderItems();
     if (name === 'users') renderUsers();
     if (name === 'expenses') renderExpenses();
+    if (name === 'dues') renderDuesPage();
     if (name === 'whatsapp') renderWhatsapp();
     if (name === 'purchases') renderPurchases();
     if (name === 'order') requestAnimationFrame(() => { designer.resize(); positionInspector(); });
@@ -657,6 +659,7 @@
     { page: 'designs', t: 'تصاميم العملاء', d: 'تصاميم وصلت من صفحة «صمّم مجلسك» لتحويلها لطلبات', i: 'sofa' },
     { page: 'customers', t: 'العملاء', d: 'سجل كل عميل وطلباته وما عليه', i: 'user' },
     { page: 'expenses', t: 'المصروفات والعهدة', d: 'ما استلمته وما صرفته والمتبقي', i: 'wallet' },
+    { page: 'dues', t: 'مستحقات الموظفين', d: 'أتعاب ومشاوير تُسجَّل الآن وتُصرف لاحقاً', i: 'users' },
     { page: 'mandoubs', t: 'المناديب والعمولات', d: 'المناديب ومستوياتهم ونسبهم', i: 'truck' },
     { page: 'reports', t: 'التقارير والتحليلات', d: 'تقارير جاهزة PDF وExcel ولوحة الأرقام', i: 'chart' },
     { page: 'whatsapp', t: 'إشعارات واتساب', d: 'رسائل جاهزة للعملاء والفريق', i: 'whatsapp' },
@@ -2173,6 +2176,13 @@ function canEditOrder(o) {
     return out;
   }
 
+  /** أتعاب ومشاوير الموظفين المرتبطة بالطلب (o.staffDues يكتبها الخادم من «مستحقات الموظفين»):
+      تدخل التكلفة منذ تسجيلها، مصروفة أو لا، وتتبع تعديلها وحذفها تلقائياً */
+  function dueCostLines(o) {
+    return ((o && o.staffDues) || []).filter((x) => x && num(x.amount) > 0.004)
+      .map((x) => ({ name: `أتعاب ${x.userName || 'موظف'} — ${x.note || ''}`, amount: money(x.amount), paid: !!x.paid, date: x.date || '' }));
+  }
+
   /** اقتراحات جاهزة تُسرّع كتابة البنود المتكررة */
   const EXTRA_PRESETS = ['التوصيل', 'تحميل وتنزيل', 'التركيب', 'أجور عمالة', 'نقل ومشاوير'];
 
@@ -2200,13 +2210,15 @@ function canEditOrder(o) {
     const commCost = money(commLines.reduce((s, e) => s + e.amount, 0));
     const vendor = vendorJobs(order);
     const vendorCost = money(vendor.reduce((s, j) => s + j.cost, 0));
-    const costTotal = money(linesCost + extrasCost + vendorCost + commCost);
+    const dueLines = dueCostLines(order);
+    const duesCost = money(dueLines.reduce((s, e) => s + e.amount, 0));
+    const costTotal = money(linesCost + extrasCost + vendorCost + duesCost + commCost);
     const revenue = calcRevenue(subtotal, order.discount);
     const profit = calcProfit(revenue, costTotal);
     return {
       rows, subtotal, revenue, vatEnabled, total, costTotal, profit,
-      linesCost, extras, extrasCost, commLines, commCost, vendor, vendorCost,
-      entered: filled.length + extras.length + vendor.length, missing: rows.length - filled.length,
+      linesCost, extras, extrasCost, commLines, commCost, vendor, vendorCost, dueLines, duesCost,
+      entered: filled.length + extras.length + vendor.length + dueLines.length, missing: rows.length - filled.length,
       margin: revenue > 0 && profit !== null ? r2((profit / revenue) * 100) : 0,
     };
   }
@@ -2218,7 +2230,7 @@ function canEditOrder(o) {
   /** noComm: بلا بنود العمولة المصروفة (لأساس احتساب العمولة) */
   function orderCost(o, noComm = false) {
     if (!o) return null;
-    const has = (o.costs && Object.keys(o.costs).length) || (o.extraCosts && o.extraCosts.length) || (o.vendorJobs && o.vendorJobs.length)
+    const has = (o.costs && Object.keys(o.costs).length) || (o.extraCosts && o.extraCosts.length) || (o.vendorJobs && o.vendorJobs.length) || (o.staffDues && o.staffDues.length)
       || (o.manualRows || []).some((r) => r && r.cost !== undefined && r.cost !== null && r.cost !== '');
     if (!has) {
       if (o.costTotal === undefined || o.costTotal === null) return null;
@@ -4959,6 +4971,14 @@ function docTitle(order) {
         totals: { name: 'المجموع', amt: money(info.vendor.reduce((t, j) => t + j.amount, 0)), paid: money(info.vendor.reduce((t, j) => t + j.paid, 0)), rem: money(info.vendor.reduce((t, j) => t + j.remaining, 0)) },
       });
     }
+    // 2ج) أتعاب ومشاوير الموظفين على هذا الطلب (من «مستحقات الموظفين»)
+    if (seeCost && info.dueLines.length) {
+      tables.push({
+        title: 'أتعاب ومشاوير الموظفين', columns: [{ key: 'name', label: 'البند' }, { key: 'st', label: 'الحالة' }, { key: 'amount', label: 'المبلغ', kind: 'money' }],
+        rows: info.dueLines.map((e) => ({ name: e.name, st: e.paid ? 'صُرف' : 'غير مصروف', amount: e.amount })),
+        totals: { name: 'المجموع', amount: info.duesCost },
+      });
+    }
     /* 3) الحساب في ثلاثة جداول قصيرة بعناوين واضحة (بدل جدول طويل واحد):
        حساب العميل ← الربح والتكاليف ← العمولات */
     const money2 = [{ key: 'k', label: 'البند' }, { key: 'v', label: 'المبلغ', kind: 'money' }];
@@ -4975,6 +4995,7 @@ function docTitle(order) {
       if (linesHave) acc.push({ k: 'تكاليف الأصناف', v: -info.linesCost });
       if (info.extras.length) acc.push({ k: 'التكاليف الإضافية', v: -info.extrasCost });
       if (info.vendor.length) acc.push({ k: 'أعمال الموردين والمصانع' + (info.vendor.some((j) => j.vat) ? ' (قبل الضريبة)' : ''), v: -info.vendorCost });
+      if (info.dueLines.length) acc.push({ k: 'أتعاب ومشاوير الموظفين', v: -info.duesCost });
       if (info.commLines.length && hasCost) acc.push({ k: 'العمولات المصروفة (' + info.commLines.map((e) => e.name).join('، ') + ')', v: -info.commCost });
       acc.push({ k: 'إجمالي التكاليف', v: hasCost ? -costAll : null, b: true });
       if (seeProfit) acc.push({ k: hasCost ? `صافي الربح (هامش ${pct(marginAll)})` : 'صافي الربح', v: profitAll, b: true });
@@ -6372,7 +6393,6 @@ function docTitle(order) {
     if (!canPage('expenses')) return;
     $('#btnAddExpense').hidden = !canAny('expenses.add_own', 'expenses.add_all');
     $('#btnAddReceipt').hidden = !canAny('expenses.add_own', 'expenses.add_all');
-    $('#btnDuesGo').hidden = !canAny('expenses.view_own', 'expenses.view_all');
     loadCustody().then(() => { if (document.body.dataset.page === 'expenses') { renderCustodyBox(); renderExpensesTable(); } }).catch(() => {});
     const err = $('#expErr');
     err.hidden = true;
@@ -6381,7 +6401,6 @@ function docTitle(order) {
     catch (e) { err.textContent = humanError(e && e.message, 'تعذّر تحميل المصروفات. تحقق من الاتصال.'); err.hidden = false; }
     renderExpensesTable();
     renderCustodyBox();
-    loadDues().then(() => { if (document.body.dataset.page === 'expenses') renderDuesBox(); }).catch(() => { if (document.body.dataset.page === 'expenses') renderDuesBox(); });
   }
 
   /* ---------------- مستحقات الموظفين (أتعاب ومشاوير تُسجَّل الآن وتُصرف لاحقاً) ----------------
@@ -6407,28 +6426,37 @@ function docTitle(order) {
     return [...m.values()].map((p) => ({ ...p, dueSum: money(p.due.reduce((s, d) => s + num(d.amount), 0)), paidSum: money(p.paid.reduce((s, d) => s + num(d.amount), 0)) }))
       .sort((a, b) => b.dueSum - a.dueSum || a.name.localeCompare(b.name, 'ar'));
   };
-  /* زر «مستحقات الموظفين» أعلى الصفحة: البطاقة تحت العهدة وكشفها طويل في الجوال، فالزر يوصل إليها مباشرة
-     ويعرض عدد المستحقات غير المصروفة */
-  $('#btnDuesGo').addEventListener('click', () => {
-    const box = $('#duesBox');
-    if (box && !box.hidden) { box.scrollIntoView({ behavior: smoothScroll(), block: 'start' }); return; }
-    if (can('expenses.add_all')) dueForm(null); else toast('لا توجد مستحقات مسجّلة لك بعد', 'info');
-  });
+  /* صفحة «مستحقات الموظفين» (قسم مستقل في القائمة تحت «المصروفات والعهدة») */
+  async function renderDuesPage() {
+    if (!canPage('dues')) return;
+    $('#dueAdd').hidden = !can('expenses.add_all');
+    if (!duesList.length && !duesErr) $('#duesBox').innerHTML = '<p class="hint">جارٍ تحميل المستحقات…</p>';
+    try { await loadDues(); } catch (_) { /* duesErr يظهر في البطاقة */ }
+    renderDuesBox();
+  }
+  $('#dueAdd').addEventListener('click', () => dueForm(null));
+  $('#duesUser').addEventListener('change', () => renderDuesBox());
   function renderDuesBox() {
     const box = $('#duesBox');
-    { const n = duesList.filter((d) => d.status !== 'paid').length, bd = $('#duesBadge'); if (bd) { bd.textContent = n || ''; bd.hidden = !n; } }
+    { const n = duesList.filter((d) => d.status !== 'paid').length, bd = $('#duesNavBadge'); if (bd) { bd.textContent = n || ''; bd.hidden = !n; } }
     if (!box) return;
-    if (!canAny('expenses.view_own', 'expenses.view_all')) { box.hidden = true; return; }
     const manage = can('expenses.add_all');
-    const sel = can('expenses.view_all') && $('#expUser') ? $('#expUser').value : '';
-    const people = duesPeople().filter((p) => !sel || p.id === sel);
-    if (!people.length && !manage && !duesErr) { box.hidden = true; return; }
-    box.hidden = false;
+    const all = duesPeople();
+    { const us = $('#duesUser'), cur0 = us.value;
+      us.hidden = !can('expenses.view_all') || all.length < 2;
+      us.innerHTML = '<option value="">كل الموظفين</option>' + all.map((p) => `<option value="${esc(p.id)}"${p.id === cur0 ? ' selected' : ''}>${esc(p.name)}</option>`).join(''); }
+    const sel = $('#duesUser').value;
+    const people = all.filter((p) => !sel || p.id === sel);
+    const T = (k) => money(people.reduce((s, p) => s + num(p[k]), 0));
+    $('#duesStats').innerHTML = people.length ? `
+      <div class="stat remaining"><span>غير مصروف</span><b>${fmt(T('dueSum'))}</b><small>${esc(currency())} • ${people.reduce((s, p) => s + p.due.length, 0)} مستحق</small></div>
+      <div class="stat"><span>صُرف</span><b>${fmt(T('paidSum'))}</b><small>${esc(currency())}</small></div>` : '';
     const cu = esc(currency());
     const dueLine = (d) => `<li class="due-row">
         ${manage ? `<input type="checkbox" class="due-chk" data-duechk="${esc(d.id)}" data-amt="${num(d.amount)}" checked aria-label="تحديد ${esc(d.note)}">` : ''}
         <span class="due-main"><b>${esc(d.note)}</b><small><bdi>${esc(fmtDate(d.due_date))}</bdi>${d.order_number ? ` • الطلب #${esc(d.order_number)}` : ''}</small></span>
         <b class="due-amt num"><bdi dir="ltr">${fmt(d.amount)}</bdi></b>
+        ${manage ? `<button type="button" class="btn small due-pay1" data-duepay1="${esc(d.id)}" title="صرف هذا المستحق وحده">صرف</button>` : ''}
         ${d.can_edit ? `<button type="button" class="icon-btn" data-dueedit="${esc(d.id)}" title="تعديل" aria-label="تعديل المستحق">${icon('pen')}</button>` : ''}
         ${d.can_delete ? `<button type="button" class="icon-btn" data-duedel="${esc(d.id)}" title="حذف" aria-label="حذف المستحق">${icon('trash')}</button>` : ''}
       </li>`;
@@ -6437,10 +6465,7 @@ function docTitle(order) {
       p.paid.forEach((d) => { const k = d.expense_id || d.id; if (!g.has(k)) g.set(k, []); g.get(k).push(d); });
       return [...g.entries()].sort((a, b) => String(b[1][0].paid_at).localeCompare(String(a[1][0].paid_at)));
     };
-    box.innerHTML = `<div class="cust-head dues-head"><b>${icon('wallet')} مستحقات الموظفين</b>
-        ${manage ? `<button type="button" class="btn small primary" id="dueAdd">${icon('plus')} تسجيل مستحق</button>` : ''}</div>
-      <p class="hint">أتعاب ومشاوير تُسجَّل هنا وتُصرف لاحقاً — غير المصروف لا يُحسب مصروفاً، و«صرف» يسجّله مصروفاً تلقائياً (مربوطاً بالطلب إن وُجد).</p>
-      ${duesErr ? `<p class="error">${esc(duesErr)}</p>` : ''}
+    box.innerHTML = `${duesErr ? `<p class="error">${esc(duesErr)}</p>` : ''}
       ${people.length ? people.map((p) => `<section class="due-person" data-dueperson="${esc(p.id)}">
         <div class="due-ph"><b>${esc(p.name)}</b>
           <span class="due-sums"><span>له غير مصروف <b class="num ${p.dueSum > 0 ? 'warn-num' : ''}">${fmt(p.dueSum)}</b></span><span>صُرف <b class="num">${fmt(p.paidSum)}</b></span><small>${cu}</small></span></div>
@@ -6453,15 +6478,17 @@ function docTitle(order) {
         ${p.paid.length ? `<details class="due-hist"><summary>سجل الصرف (${p.paid.length})</summary>${payGroups(p).map(([k, ds]) => `<div class="due-pay">
             <div><b>صُرف <bdi>${esc(fmtDate(ds[0].paid_at))}</bdi></b> <span class="num">${fmt(money(ds.reduce((s, d) => s + num(d.amount), 0)))}</span> ${ds[0].paid_by_name ? `<small class="hint">— بواسطة ${esc(ds[0].paid_by_name)}</small>` : ''}
               ${ds[0].can_unpay && ds[0].expense_id ? `<button type="button" class="btn small ghost" data-dueunpay="${esc(ds[0].expense_id)}">إلغاء الصرف</button>` : ''}</div>
-            <small class="hint">${ds.map((d) => `${esc(d.note)} (${fmt(d.amount)})`).join(' • ')}</small></div>`).join('')}</details>` : ''}
-      </section>`).join('') : '<p class="hint">لا توجد مستحقات مسجّلة بعد.</p>'}`;
-    const add = $('#dueAdd', box); if (add) add.onclick = () => dueForm(null);
+            <ul class="due-list">${ds.map((d) => `<li class="due-row"><span class="due-main"><b>${esc(d.note)}</b><small><bdi>${esc(fmtDate(d.due_date))}</bdi>${d.order_number ? ` • الطلب #${esc(d.order_number)}` : ''}</small></span><b class="due-amt is-paid num">${fmt(d.amount)}</b>
+              ${d.can_edit ? `<button type="button" class="icon-btn" data-dueedit="${esc(d.id)}" title="تعديل (يعدّل مصروف الصرف وتكلفة الطلب)" aria-label="تعديل المستحق">${icon('pen')}</button>` : ''}
+              ${d.can_delete ? `<button type="button" class="icon-btn" data-duedel="${esc(d.id)}" title="حذف (يُنقص مصروف الصرف وتكلفة الطلب)" aria-label="حذف المستحق">${icon('trash')}</button>` : ''}</li>`).join('')}</ul></div>`).join('')}</details>` : ''}
+      </section>`).join('') : `<div class="card"><p class="hint">لا توجد مستحقات مسجّلة بعد.${manage ? ' اضغط «تسجيل مستحق» لإضافة مشوار أو أتعاب لموظف.' : ''}</p></div>`}`;
+    $$('[data-duepay1]', box).forEach((b) => { b.onclick = () => { const d = duesList.find((x) => x.id === b.dataset.duepay1); if (d) payDuesFlow(d.user_id, [d.id]); }; });
     $$('[data-dueedit]', box).forEach((b) => { b.onclick = () => dueForm(duesList.find((d) => d.id === b.dataset.dueedit)); });
     $$('[data-duedel]', box).forEach((b) => { b.onclick = async () => {
       const d = duesList.find((x) => x.id === b.dataset.duedel); if (!d) return;
-      if (!(await confirmDlg('حذف المستحق', `حذف «${d.note}» (${fmt(d.amount)} ${currency()})؟`, 'حذف'))) return;
+      if (!(await confirmDlg('حذف المستحق', `حذف «${d.note}» (${fmt(d.amount)} ${currency()})؟${d.status === 'paid' ? ' هذا المستحق مصروف: يُنقص مبلغه من مصروف الصرف.' : ''}${d.order_number ? ` ويُزال من تكلفة الطلب #${d.order_number}.` : ''}`, 'حذف'))) return;
       try { await Store.api('DELETE', '/api/dues/' + encodeURIComponent(d.id)); } catch (ex) { toast(humanError(ex && ex.message, 'تعذّر الحذف.'), true); return; }
-      await loadDues().catch(() => {}); renderDuesBox(); toast('حُذف المستحق');
+      await refreshAfterDues(); toast('حُذف المستحق');
     }; });
     // مجموع المحدد يتحدث مع كل تحديد
     $$('.due-chk', box).forEach((c) => { c.onchange = () => {
@@ -6482,16 +6509,19 @@ function docTitle(order) {
     $$('[data-duepdf]', box).forEach((b) => { b.onclick = () => exportDuesPdf(b.dataset.duepdf, b); });
     $$('[data-duewa]', box).forEach((b) => { b.onclick = () => exportDuesPdf(b.dataset.duewa, b, true); });
   }
+  /* بعد أي تغيير في المستحقات: تُحدَّث القائمة والمصروفات والعهدة، والطلبات (تكلفة الطلب المرتبط يكتبها الخادم) */
   async function refreshAfterDues() {
     expLoadedAt = 0; custLoadedAt = 0;
     await Promise.all([loadDues().catch(() => {}), loadExpenses().catch(() => {}), loadCustody().catch(() => {})]);
-    if (document.body.dataset.page === 'expenses') { renderExpensesTable(); renderCustodyBox(); renderDuesBox(); }
+    try { syncFromServer(); } catch (_) { /* */ }
+    renderDuesBox();
+    if (document.body.dataset.page === 'expenses') { renderExpensesTable(); renderCustodyBox(); }
   }
   /** نافذة تسجيل/تعديل مستحق: الموظف، التاريخ، البيان، المبلغ، وطلب مرتبط اختياري */
   function dueForm(d) {
     if (!can('expenses.add_all') || (d && !d.can_edit)) return;
     const users = db().users.filter((u) => u.active !== false || (d && u.id === d.user_id));
-    const sel = $('#expUser') ? $('#expUser').value : '';
+    const sel = $('#duesUser') ? $('#duesUser').value : '';
     const pre = d ? d.user_id : (sel || (users.find((u) => u.role === 'mandoub') || {}).id || '');
     const orders = db().orders.filter((o) => o.number).slice().sort((a, b) => num(b.number) - num(a.number)).slice(0, 300);
     openModal(d ? 'تعديل مستحق' : 'تسجيل مستحق لموظف', `
@@ -6501,15 +6531,16 @@ function docTitle(order) {
         <label>المبلغ (${esc(currency())}) <input id="duAmount" type="text" inputmode="decimal" class="num" value="${d ? esc(d.amount) : ''}" placeholder="مثال: 50" autocomplete="off"></label>
         <label>التاريخ <input id="duDate" type="date" value="${esc(d ? d.due_date : today())}"></label>
       </div>
-      <label>طلب مرتبط (اختياري) <select id="duOrder"><option value="">بلا طلب</option>${orders.map((o) => `<option value="${esc(o.id)}"${d && o.id === d.order_id ? ' selected' : ''}>#${esc(o.number)} — ${esc(o.customer?.name || '')}</option>`).join('')}</select></label>
-      <p class="hint">يبقى «غير مصروف» حتى تضغط «صرف»؛ عندها يُسجَّل مصروفاً${d ? '' : ' (ويُحسب في تكلفة الطلب المرتبط)'}.</p>
+      <label>الطلب / العميل المرتبط (اختياري — يدخل تكلفة الطلب) <select id="duOrder"${d && d.status === 'paid' ? ' disabled' : ''}><option value="">بلا طلب</option>${orders.map((o) => `<option value="${esc(o.id)}"${d && o.id === d.order_id ? ' selected' : ''}>#${esc(o.number)} — ${esc(o.customer?.name || '')}</option>`).join('')}</select></label>
+      <p class="hint">${d && d.status === 'paid' ? 'مستحق مصروف: تعديل المبلغ يعدّل مصروف الصرف وتكلفة الطلب معاً. لتغيير الطلب ألغِ الصرف أولاً.' : 'المرتبط بطلب يدخل تكلفته وربحه فوراً، ويبقى «غير مصروف» حتى تضغط «صرف» فيُسجَّل مصروفاً.'}</p>
       <p id="duErr" class="error"></p>
       <div class="btn-row"><button class="btn" id="duCancel">إلغاء</button><button class="btn primary" id="duSave">${icon('save')} حفظ</button></div>`, (b) => {
       $('#duCancel', b).onclick = closeModal;
       $('#duSave', b).onclick = async () => {
         const err = $('#duErr', b);
         const amount = readAmount($('#duAmount', b).value);
-        const body = { note: $('#duNote', b).value.trim(), amount: amount === null ? NaN : amount, due_date: $('#duDate', b).value, order_id: $('#duOrder', b).value || null };
+        const body = { note: $('#duNote', b).value.trim(), amount: amount === null ? NaN : amount, due_date: $('#duDate', b).value };
+        if (!(d && d.status === 'paid')) body.order_id = $('#duOrder', b).value || null;
         if (!d) body.user_id = $('#duUser', b).value;
         if (!d && !body.user_id) { err.textContent = 'اختر الموظف'; return; }
         if (!body.note) { err.textContent = 'اكتب البيان (مثال: مشوار توصيل)'; return; }
@@ -6517,7 +6548,7 @@ function docTitle(order) {
         const btn = $('#duSave', b); btn.disabled = true;
         try { await Store.api(d ? 'PUT' : 'POST', d ? '/api/dues/' + encodeURIComponent(d.id) : '/api/dues', body); }
         catch (ex) { btn.disabled = false; err.textContent = humanError(ex && ex.message, 'تعذّر الحفظ. تحقق من الاتصال.'); return; }
-        closeModal(); await loadDues().catch(() => {}); renderDuesBox(); toast(d ? 'عُدّل المستحق' : 'سُجّل المستحق — غير مصروف');
+        closeModal(); await refreshAfterDues(); toast(d ? 'عُدّل المستحق' : 'سُجّل المستحق — غير مصروف');
       };
     }, 'drawer');
   }
@@ -6531,7 +6562,7 @@ function docTitle(order) {
       <p class="due-pay-total">المبلغ: <b class="num">${fmt(total)}</b> ${esc(currency())} <small class="hint">(${ds.length} ${ds.length === 1 ? 'مستحق' : 'مستحقات'})</small></p>
       <ul class="due-list due-pay-list">${ds.map((d) => `<li class="due-row"><span class="due-main"><b>${esc(d.note)}</b><small><bdi>${esc(fmtDate(d.due_date))}</bdi>${d.order_number ? ` • الطلب #${esc(d.order_number)}` : ''}</small></span><b class="due-amt num">${fmt(d.amount)}</b></li>`).join('')}</ul>
       <label>تاريخ الصرف <input id="dpDate" type="date" value="${esc(today())}"></label>
-      <p class="hint">يُسجَّل مصروف «أتعاب — ${esc(name)}» باسمك (يُخصم من عهدتك إن كانت لك عهدة)${ds.some((d) => d.order_id) ? '، ومربوطاً بالطلب فيُحسب في تكلفته' : ''}.</p>
+      <p class="hint">يُسجَّل مصروف «أتعاب — ${esc(name)}» باسمك (يُخصم من عهدتك إن كانت لك عهدة)${ds.some((d) => d.order_id) ? '. تكلفة الطلب لا تتغير: المستحق محسوب فيها منذ تسجيله' : ''}.</p>
       <p id="dpErr" class="error"></p>
       <div class="btn-row"><button class="btn" id="dpCancel">إلغاء</button><button class="btn primary" id="dpOk">${icon('check')} تأكيد الصرف</button></div>`, (b) => {
       $('#dpCancel', b).onclick = closeModal;
@@ -7255,7 +7286,6 @@ function docTitle(order) {
   }
   $('#btnAddReceipt').addEventListener('click', () => receiptForm(null, can('expenses.view_all') ? $('#expUser').value : ''));
   $('#expUser').addEventListener('change', renderCustodyBox);
-  $('#expUser').addEventListener('change', () => renderDuesBox());
   ['#expFrom', '#expTo', '#expCat', '#expUser'].forEach((s) => $(s).addEventListener('change', renderExpensesTable));
 
   /* ---------------- إشعارات واتساب اليدوية (wa.me — مجاني، الإرسال بيد المستخدم) ----------------

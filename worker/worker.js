@@ -234,6 +234,7 @@ const PROTECTED_ADMIN_PERMISSIONS = Object.freeze(["admin.core"]);
 
 export { PERMISSIONS, ROLE_PERMISSIONS, hasPerm, effectivePermissions, loadUserPermissions, verifyOrderOwnership, PROTECTED_ADMIN_PERMISSIONS, ADMIN_ONLY_PERMISSIONS, ownerIdOf };
 export { visitSource };
+export { computeOrderCost };
 export { waNormalizePhone, waLink, waRender, waCleanText, waDupErr, WA_DEFAULT_TEMPLATES, WA_TYPES, WA_MAX_RECIPIENTS };
 
 // ملفات الواجهة المضمّنة (يملؤها build-worker.ps1 عند بناء النسخة المنشورة)
@@ -1516,6 +1517,35 @@ async function cleanDue(env, body, row) {
   if (orderId && !(await env.DB.prepare('SELECT id FROM orders WHERE id = ?').bind(orderId).first())) throw new HttpError(400, 'الطلب المرتبط غير موجود');
   return { amount: Math.round(amount * 100) / 100, note, dueDate, orderId };
 }
+/** نسخة مستحقات الطلب داخل بياناته (staffDues) لتدخل تكاليفه وربحه في كل مكان؛ تُعاد كتابتها بعد أي تغيير */
+async function syncOrderDues(env, orderIds) {
+  const ids = [...new Set((orderIds || []).filter(Boolean))];
+  if (!ids.length) return;
+  const names = new Map(((await env.DB.prepare('SELECT id, name FROM users').all()).results || []).map((u) => [u.id, u.name]));
+  const ts = now(), st = [];
+  for (const oid of ids) {
+    const row = await env.DB.prepare('SELECT data FROM orders WHERE id = ?').bind(oid).first();
+    const d = row && safeParse(row.data, null);
+    if (!d) continue;
+    const list = ((await env.DB.prepare('SELECT id, user_id, amount, note, due_date, status, paid_at FROM staff_dues WHERE order_id = ? ORDER BY due_date, created_at').bind(oid).all()).results || [])
+      .map((x) => ({ id: x.id, userId: x.user_id, userName: names.get(x.user_id) || '', note: x.note, amount: Math.round(Number(x.amount || 0) * 100) / 100, date: x.due_date, paid: x.status === 'paid', paidAt: x.paid_at || null }));
+    if (list.length) d.staffDues = list; else delete d.staffDues;
+    d.updatedAt = ts;
+    st.push(env.DB.prepare('UPDATE orders SET data = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(d), ts, oid));
+  }
+  if (st.length) await env.DB.batch(st);
+}
+/** مصروف صرفٍ بعد تعديل أو حذف أحد مستحقاته: مبلغه ووصفه يتبعان ما بقي، ويُحذف إن لم يبق شيء */
+async function resyncPayoutExpense(env, eid) {
+  if (!eid) return;
+  const ds = (await env.DB.prepare('SELECT amount, note, due_date FROM staff_dues WHERE expense_id = ? ORDER BY due_date, created_at').bind(eid).all()).results || [];
+  if (!ds.length) { await env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(eid).run(); return; }
+  const amount = Math.round(ds.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) / 100;
+  const note = ds.map((r) => `${r.due_date}: ${r.note} (${Number(r.amount)})`).join(' • ').slice(0, 500);
+  const e = await env.DB.prepare('SELECT name FROM expenses WHERE id = ?').bind(eid).first();
+  const name = e ? String(e.name).replace(/ \(\d+\)$/, '') + (ds.length > 1 ? ` (${ds.length})` : '') : null;
+  await env.DB.prepare('UPDATE expenses SET amount = ?, note = ?' + (name ? ', name = ?' : '') + ', updated_at = ? WHERE id = ?').bind(...[amount, note].concat(name ? [name] : []), now(), eid).run();
+}
 async function listDues(env, user) {
   await ensureDues(env);
   const all = hasPerm(user, 'expenses.view_all', user.permissions);
@@ -1534,8 +1564,8 @@ async function listDues(env, user) {
     order_id: x.order_id || null, order_number: x.order_id ? (nums.get(x.order_id) ?? null) : null, status: x.status === 'paid' ? 'paid' : 'due',
     paid_at: x.paid_at || null, paid_by_name: x.paid_by ? (names.get(x.paid_by) || '') : '', expense_id: x.expense_id || null,
     created_by_name: names.get(x.created_by) || '', created_at: x.created_at,
-    can_edit: x.status !== 'paid' && manage && hasPerm(user, 'expenses.edit_all', user.permissions),
-    can_delete: x.status !== 'paid' && manage && hasPerm(user, 'expenses.delete_all', user.permissions),
+    can_edit: manage && hasPerm(user, 'expenses.edit_all', user.permissions),
+    can_delete: manage && hasPerm(user, 'expenses.delete_all', user.permissions),
     can_unpay: x.status === 'paid' && hasPerm(user, 'expenses.delete_all', user.permissions) })) };
 }
 async function saveDue(env, user, body) {
@@ -1547,23 +1577,29 @@ async function saveDue(env, user, body) {
   const id = uid(), t = now();
   await env.DB.prepare('INSERT INTO staff_dues (id, user_id, amount, note, due_date, order_id, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, u.id, f.amount, f.note, f.dueDate, f.orderId, 'due', user.id, t, t).run();
+  await syncOrderDues(env, [f.orderId]);
   return { ok: true, id };
 }
 async function updateDue(env, user, id, body) {
   await ensureDues(env);
   const row = await env.DB.prepare('SELECT * FROM staff_dues WHERE id = ?').bind(id).first();
   if (!row) throw new HttpError(404, 'المستحق غير موجود');
-  if (row.status === 'paid') throw new HttpError(400, 'المستحق مصروف — ألغِ الصرف أولاً لتعديله');
   const f = await cleanDue(env, body, row);
+  // المصروف يبقى على طلبه: نقل مستحق مصروف لطلب آخر يحتاج إلغاء صرفه أولاً (مصروفه مربوط بالطلب الأول)
+  if (row.status === 'paid' && (f.orderId || null) !== (row.order_id || null)) throw new HttpError(400, 'المستحق مصروف — ألغِ الصرف أولاً لتغيير طلبه');
   await env.DB.prepare('UPDATE staff_dues SET amount = ?, note = ?, due_date = ?, order_id = ?, updated_at = ? WHERE id = ?').bind(f.amount, f.note, f.dueDate, f.orderId, now(), id).run();
+  if (row.status === 'paid') await resyncPayoutExpense(env, row.expense_id);
+  await syncOrderDues(env, [row.order_id, f.orderId]);
   return { ok: true };
 }
 async function deleteDue(env, user, id) {
   await ensureDues(env);
   const row = await env.DB.prepare('SELECT * FROM staff_dues WHERE id = ?').bind(id).first();
   if (!row) throw new HttpError(404, 'المستحق غير موجود');
-  if (row.status === 'paid') throw new HttpError(400, 'المستحق مصروف — ألغِ الصرف أولاً لحذفه');
   await env.DB.prepare('DELETE FROM staff_dues WHERE id = ?').bind(id).run();
+  // مستحق مصروف: يُنقص مصروف صرفه (أو يُحذف إن كان وحده) فلا يبقى مصروف بلا مستحق
+  if (row.status === 'paid') await resyncPayoutExpense(env, row.expense_id);
+  await syncOrderDues(env, [row.order_id]);
   return { ok: true };
 }
 /** صرف مستحقات موظف واحد: مصروف لكل طلب مرتبط (وواحد لغير المرتبط) باسم من صرف، في دفعة واحدة مع تعليمها مصروفة */
@@ -1598,6 +1634,7 @@ async function payDues(env, user, body) {
     expenses.push({ id: eid, amount, order_id: oid || null });
   }
   await env.DB.batch(st);
+  await syncOrderDues(env, rows.map((r) => r.order_id));
   const total = Math.round(expenses.reduce((s, e) => s + e.amount, 0) * 100) / 100;
   return { ok: true, paid: rows.length, total, expenses };
 }
@@ -1608,10 +1645,12 @@ async function unpayDues(env, user, body) {
   if (!eid) throw new HttpError(400, 'صرف غير محدد');
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM staff_dues WHERE expense_id = ?').bind(eid).first();
   if (!n || !Number(n.n)) throw new HttpError(404, 'الصرف غير موجود');
+  const affected = ((await env.DB.prepare('SELECT DISTINCT order_id FROM staff_dues WHERE expense_id = ?').bind(eid).all()).results || []).map((r) => r.order_id);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(eid),
     env.DB.prepare("UPDATE staff_dues SET status = 'due', paid_at = NULL, paid_by = NULL, expense_id = NULL, updated_at = ? WHERE expense_id = ?").bind(now(), eid),
   ]);
+  await syncOrderDues(env, affected);
   return { ok: true, restored: Number(n.n) };
 }
 
@@ -1692,7 +1731,12 @@ async function deleteExpense(env, user, id) {
   if (!expPerm(user, 'delete', row)) throw new HttpError(403, 'غير مصرح');
   await env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(id).run();
   // مصروف أنشأه صرف مستحقات: تعود مستحقاته «غير مصروفة» (لا تبقى مصروفة بلا مصروف)
-  try { await ensureDues(env); await env.DB.prepare("UPDATE staff_dues SET status = 'due', paid_at = NULL, paid_by = NULL, expense_id = NULL, updated_at = ? WHERE expense_id = ?").bind(now(), id).run(); } catch (_) { /* */ }
+  try {
+    await ensureDues(env);
+    const aff = ((await env.DB.prepare('SELECT DISTINCT order_id FROM staff_dues WHERE expense_id = ?').bind(id).all()).results || []).map((r) => r.order_id);
+    await env.DB.prepare("UPDATE staff_dues SET status = 'due', paid_at = NULL, paid_by = NULL, expense_id = NULL, updated_at = ? WHERE expense_id = ?").bind(now(), id).run();
+    await syncOrderDues(env, aff);
+  } catch (_) { /* */ }
   return { ok: true };
 }
 
@@ -2453,6 +2497,13 @@ function computeOrderCost(d) {
       if (Number.isFinite(v)) cost += j && j.vat ? v / 1.15 : v;
     }
   }
+  // أتعاب ومشاوير الموظفين المرتبطة بالطلب (يكتبها الخادم وحده من staff_dues — مصروفة أو لا)
+  if (d && Array.isArray(d.staffDues)) {
+    for (const x of d.staffDues) {
+      const v = Number(x && x.amount || 0);
+      if (Number.isFinite(v)) cost += v;
+    }
+  }
   return cost;
 }
 
@@ -3172,6 +3223,9 @@ async function sync(env, user, body) {
     // نسب العمولة: غير المالك لا يغيّرها — تُستعاد من المخزّن، أو يحسبها الخادم لطلب بلا لقطة
     if (!admin) lockCommission(rec, existing.has(rec.id) ? existing.get(rec.id).data : null,
       commCtx.owners.get((existing.get(rec.id) || {}).owner || user.id) || null, commCtx.settings);
+    // أتعاب الموظفين في الطلب يكتبها الخادم وحده (من staff_dues): ما يرسله أي عميل يُستبدل بالمخزّن
+    { const prevD = existing.has(rec.id) ? existing.get(rec.id).data : null;
+      if (prevD && prevD.staffDues !== undefined) rec.staffDues = prevD.staffDues; else delete rec.staffDues; }
     // created_by يُحدَّث أيضاً: بدونه يبقى نقل الملكية في JSON فقط، ويرفض فحص الملكية
     // (المبني على العمود) تعديلات المالك الجديد. COALESCE تحمي الطلبات القديمة بلا مالك.
     q(
@@ -3277,7 +3331,7 @@ async function sync(env, user, body) {
    created_by في جدول orders (وهو نفسه أساس فحص الملكية في sync)، وطلب
    الغير يصل مكسوفاً stripCosts في bootstrap، وأي محاولة تعديله عبر /api/sync
    تُرفض 403 قبل الكتابة. الهوية والدور يأتان من جلسة الخادم لا من الحمولة. */
-const COST_FIELDS = ['costs', 'costTotal', 'extraCosts', 'vendorJobs', 'costUpdatedAt', 'costUpdatedByName'];
+const COST_FIELDS = ['costs', 'costTotal', 'extraCosts', 'vendorJobs', 'staffDues', 'costUpdatedAt', 'costUpdatedByName'];
 
 /** نسخة الطلب كما تصل الموظف: بلا تكلفة ولا ربح */
 /* أسعار الجملة ومعدّلات الاستهلاك على الأصناف (والتقدير في الإعدادات): لمن يرى التكاليف فقط */
