@@ -466,10 +466,10 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.57';
+const UPDATE_FALLBACK_VERSION = '1.1.58';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'b133b281c8cc08560d7307f2fd9a83c3fc4ad1f67ef08c89f349c3ede35b9fd9';
+const UPDATE_FALLBACK_SHA256 = '6dbd87f40de7d623407f14e46252200964717e1dc64b394c4997cee181136fb2';
 const UPDATE_FALLBACK_NOTES = [
   'تقرير جديد «مراجعة التكاليف والأرباح»: الطلبات المدفوع لها مصنّفة ومجموع الأرباح، PDF وواتساب',
   'مستحقات الموظفين: قسم مستقل، وصرف مستحق واحد، والمرتبط بطلب يدخل تكلفته',
