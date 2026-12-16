@@ -281,7 +281,8 @@ ok(aoa.length === 1 + 3 + 1 && typeof aoa[1][r.tables[0].columns.findIndex((c) =
     A('c1', 101, 'delivered', 1000, 1150, 1150, 600, { lines: 3, filled: 3, missing: 0, other: 1 }),   // مكتملة: هامش 40٪، دفع كامل
     A('c2', 102, 'new', 2000, 2300, 500, 1500, { lines: 2, filled: 2, missing: 0, other: 0 }),        // مكتملة: عربون
     A('c3', 103, 'progress', 1000, 1150, 300, 200, { lines: 2, filled: 2, missing: 0, other: 0 }),    // مشكوك: هامش 80٪
-    A('c4', 104, 'progress', 1000, 1150, 1150, 500, { lines: 4, filled: 1, missing: 3, other: 0 }),   // مشكوك: 3 أصناف بلا تكلفة + بند واحد
+    A('c4', 104, 'progress', 1000, 1150, 1150, 500, { lines: 4, filled: 1, missing: 3, other: 0 }),   // مشكوك: إدخال واحد لـ 4 أصناف
+    A('c9', 109, 'delivered', 1000, 1150, 1150, 600, { lines: 4, filled: 0, missing: 4, other: 6 }),   // مكتملة: التكاليف بنوداً (6) لا على الأصناف
     A('c5', 105, 'new', 800, 920, 200, null, null),                                                  // بلا تكاليف
     A('c6', 106, 'new', 800, 920, 0, 100, { lines: 1, filled: 1, missing: 0, other: 0 }),             // بلا دفع: خارج التقرير
     A('c7', 107, 'quote', 800, 920, 100, 100, { lines: 1, filled: 1, missing: 0, other: 0 }),         // عرض سعر: خارج
@@ -291,13 +292,13 @@ ok(aoa.length === 1 + 3 + 1 && typeof aoa[1][r.tables[0].columns.findIndex((c) =
   cx.calc = { ...cx.calc, costInfo: (o) => o._ci };
   const a = Reports.build('costAudit', cx);
   const [sus, none, okT] = a.tables;
-  ok(S(a, 'طلبات مدفوع لها (عربون أو كاملة)') === 5 && okT.rows.map((x) => x.number).join() === '#101,#102' && sus.rows.map((x) => x.number).join() === '#103,#104' && none.rows.map((x) => x.number).join() === '#105',
-    'costAudit: المدفوع لها فقط (بلا غير المدفوع والعروض والملغاة) مصنّفة: مكتملة #101 #102، مشكوك #103 #104، بلا تكاليف #105', a.tables.map((t) => t.rows.map((x) => x.number)));
-  ok(/ربح مرتفع 80٪/.test(sus.rows[0].reason) && /3 من 4 أصناف بلا تكلفة/.test(sus.rows[1].reason) && /بند تكلفة واحد لـ 4 أصناف/.test(sus.rows[1].reason), 'costAudit: سبب الشك مكتوب (ربح مرتفع / أصناف بلا تكلفة / بند واحد)', sus.rows.map((x) => x.reason));
+  ok(S(a, 'طلبات مدفوع لها (عربون أو كاملة)') === 6 && okT.rows.map((x) => x.number).join() === '#101,#102,#109' && sus.rows.map((x) => x.number).join() === '#103,#104' && none.rows.map((x) => x.number).join() === '#105',
+    'costAudit: المدفوع لها فقط مصنّفة: مكتملة #101 #102 #109 (تكاليف بنوداً)، مشكوك #103 #104، بلا تكاليف #105', a.tables.map((t) => t.rows.map((x) => x.number)));
+  ok(/ربح مرتفع 80٪/.test(sus.rows[0].reason) && /قلة الإدخالات: 1 بند تكلفة لـ 4 أصناف/.test(sus.rows[1].reason), 'costAudit: سبب الشك مكتوب (ربح مرتفع / قلة الإدخالات)', sus.rows.map((x) => x.reason));
   ok(okT.rows[0].pay === 'كامل' && okT.rows[1].pay === 'عربون' && okT.rows[0].entries === '3/3 + 1', 'costAudit: نوع الدفع (كامل/عربون) وعدد الإدخالات', okT.rows.map((x) => [x.pay, x.entries]));
-  // الأرباح: مكتملة 400 + 500 = 900، مشكوك 800 + 500 = 1300 ← المجموع 2200 من مبيعات 5000 (44٪)
-  ok(eq(S(a, 'مجموع الأرباح (كل الطلبات ذات التكاليف)'), 2200) && eq(S(a, 'أرباح الطلبات مكتملة التكاليف'), 900) && eq(S(a, 'أرباح المشكوك فيها (قد تكون أقل فعلياً)'), 1300) && eq(S(a, 'هامش الربح العام ٪'), 44) && eq(S(a, 'مبيعات بلا تكاليف (خارج الربح)'), 800),
-    'costAudit: مجموع الأرباح 2200 (900 مكتملة + 1300 مشكوك) وهامش 44٪ ومبيعات بلا تكاليف 800', a.summary);
+  // الأرباح: مكتملة 400 + 500 + 400 = 1300، مشكوك 800 + 500 = 1300 ← المجموع 2600 من مبيعات 6000 (43.33٪)
+  ok(eq(S(a, 'مجموع الأرباح (كل الطلبات ذات التكاليف)'), 2600) && eq(S(a, 'أرباح الطلبات مكتملة التكاليف'), 1300) && eq(S(a, 'أرباح المشكوك فيها (قد تكون أقل فعلياً)'), 1300) && eq(S(a, 'هامش الربح العام ٪'), 43.33) && eq(S(a, 'مبيعات بلا تكاليف (خارج الربح)'), 800),
+    'costAudit: مجموع الأرباح 2600 (1300 مكتملة + 1300 مشكوك) وهامش 43.33٪ ومبيعات بلا تكاليف 800', a.summary);
 }
 
 console.log(`=== reports-engine: PASS=${pass}  FAIL=${fail} ===`);
