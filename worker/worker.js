@@ -314,6 +314,8 @@ async function route(request, env, url) {
   // استيراد فواتير المشتريات بمفتاح مؤقت (Secret في Cloudflare) — مغلق (404) بلا المفتاح؛ انظر purchasesImportByKey
   if (path === '/api/purchases/import-key' && method === 'POST') return purchasesImportByKey(env, body, request);
   if (path === '/api/purchases/matches-key' && method === 'GET') { await checkImportKey(env, request); return purchaseMatches(env); }
+  // قراءة بيانات التقارير بمفتاح مؤقت (يُضبط ثم يُحذف فوراً؛ بدونه 404): الطلبات والأصناف والإعدادات وأسماء المستخدمين — بلا كلمات مرور ولا جلسات
+  if (path === '/api/report-data-key' && method === 'GET') { await checkImportKey(env, request); return reportDataByKey(env); }
   if (path === '/api/comm-refresh-key' && method === 'POST') { await checkImportKey(env, request); const report = []; const n = await refreshUnpaidCommRates(env, null, null, report); return { ok: true, updated: n, report }; }
 
   // بوابة العميل (عامة): كل مسار يتحقق من customer token ولا يرى إلا صفّه
@@ -4443,6 +4445,16 @@ async function checkImportKey(env, request) {
   const given = await sha256Hex(String((request && request.headers.get('X-Import-Key')) || ''));
   if (!timingSafeEqual(given, await sha256Hex(secret))) { await loginFailed(env, keys); throw new HttpError(403, 'مفتاح الاستيراد غير صحيح'); }
   return keys;
+}
+async function reportDataByKey(env) {
+  const all = async (sql) => (await env.DB.prepare(sql).all()).results || [];
+  return {
+    ok: true, ownerId: ownerIdOf(env),
+    users: await all('SELECT id, username, name, role, active, created_at, parent_id, rate, parent_rate FROM users'),
+    orders: await all('SELECT id, number, status, customer_name, created_by, created_at, updated_at, data FROM orders'),
+    items: await all('SELECT * FROM items'),
+    settings: await all('SELECT * FROM settings'),
+  };
 }
 async function purchasesImportByKey(env, body, request) {
   const keys = await checkImportKey(env, request);

@@ -10492,6 +10492,9 @@ async function exportExpensesXlsx() {
       },
       calc: {
         revenue: orderRevenue, cost: orderCost, breakdown: repBreakdown, ordDate,
+        // عدد إدخالات التكلفة لمراجعة نقصها: أصناف لها تكلفة من مجموعها، وبنود أخرى (إضافية، موردون، أتعاب، عمولات مصروفة)
+        costInfo: (o) => { const i = computeCosts(o); const filled = i.rows.filter((r) => r.unitCost !== null).length;
+          return { lines: i.rows.length, filled, missing: i.missing, other: i.extras.length + i.vendor.length + i.dueLines.length + i.commLines.length }; },
         payDay: (pm) => String((pm && (pm.at || pm.date || pm.createdAt)) || '').slice(0, 10),
         expDay, commBase: commBaseMode(), dtDay: localDate, dtTime: localTime, commInCost,
       },
@@ -10560,7 +10563,7 @@ async function exportExpensesXlsx() {
 
   const REP_GROUPS = [
     { t: 'الطلبات والعملاء', ids: ['orders', 'pending', 'receivables', 'customers'] },
-    { t: 'المال', ids: ['pnl', 'payments', 'expenses', 'custody'] },
+    { t: 'المال', ids: ['pnl', 'costAudit', 'payments', 'expenses', 'custody'] },
     { t: 'الفريق والعمولات', ids: ['commissions', 'staff'] },
     { t: 'الموقع', ids: ['visits'] },
   ];

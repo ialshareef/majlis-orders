@@ -338,6 +338,74 @@
     },
   };
 
+  /* 3ب) مراجعة التكاليف والأرباح: الطلبات المدفوع لها (عربون أو كاملة) مصنّفة ثلاثاً:
+     مكتملة التكاليف · بلا تكاليف · يُشتبه أن تكاليفها ناقصة (أصناف بلا تكلفة، أو بند تكلفة واحد لعدة أصناف، أو ربح مرتفع) */
+  const AUDIT_HIGH_MARGIN = 55;   // هامش ربح (٪ من المبيعات قبل الضريبة) يُعدّ مرتفعاً على المجالس فيُراجَع
+  R.costAudit = {
+    title: 'مراجعة التكاليف والأرباح',
+    desc: 'الطلبات المدفوع لها عربون أو كاملة: مكتملة التكاليف، بلا تكاليف، ومشكوك في نقص تكاليفها — ومجموع الأرباح',
+    need: (ctx) => ctx.perms.profitAny,
+    build(ctx) {
+      const L = ctx.labels;
+      const list = byUser(ctx, scopedOrders(ctx, { statusMode: 'none' }))
+        .filter((o) => o.status !== 'cancelled' && o.status !== 'quote' && money(o.paid) > 0.004);
+      const ok = [], suspect = [], none = [];
+      for (const o of list) {
+        const f = orderFigures(ctx, o);
+        const ci = ctx.calc.costInfo ? ctx.calc.costInfo(o) : null;
+        const c = o.customer || {};
+        const row = {
+          number: o.number != null ? '#' + o.number : '—', date: ctx.calc.ordDate(o), customer: c.name || '—',
+          status: L.STATUS[o.status] || o.status || '', by: ctx.userName(o.createdBy, o.createdByName),
+          pay: f.remaining <= 0.5 ? 'كامل' : 'عربون', total: f.total, paid: f.paid, remaining: f.remaining > 0.004 ? f.remaining : 0,
+          revenue: f.revenue, cost: f.cost, profit: f.profit, margin: f.margin,
+          entries: ci ? `${ci.filled}/${ci.lines}${ci.other ? ` + ${ci.other}` : ''}` : '', reason: '',
+        };
+        if (!f.hasCost || f.profit === null) { none.push(row); continue; }
+        const why = [];
+        if (ci && ci.missing > 0) why.push(`${ci.missing} من ${ci.lines} ${ci.lines === 1 ? 'صنف' : 'أصناف'} بلا تكلفة`);
+        if (ci && ci.lines >= 2 && ci.filled + ci.other <= 1) why.push(`بند تكلفة واحد لـ ${ci.lines} أصناف`);
+        if (f.cost <= 0.004) why.push('التكلفة صفر');
+        if (f.margin !== null && f.margin >= AUDIT_HIGH_MARGIN) why.push(`ربح مرتفع ${Math.round(f.margin)}٪`);
+        row.reason = why.join(' • ');
+        (why.length ? suspect : ok).push(row);
+      }
+      const S = (arr, k) => sum(arr, (r) => r[k]);
+      const costed = ok.concat(suspect);
+      const totProfit = S(costed, 'profit'), totRev = S(costed, 'revenue');
+      const summary = [
+        { label: 'طلبات مدفوع لها (عربون أو كاملة)', value: list.length, kind: 'num' },
+        { label: 'مكتملة التكاليف', value: ok.length, kind: 'num' },
+        { label: 'يُشتبه نقص تكاليفها', value: suspect.length, kind: 'num' },
+        { label: 'بلا تكاليف', value: none.length, kind: 'num' },
+        { label: 'مجموع الأرباح (كل الطلبات ذات التكاليف)', value: totProfit, kind: 'money' },
+        { label: 'أرباح الطلبات مكتملة التكاليف', value: S(ok, 'profit'), kind: 'money' },
+        { label: 'أرباح المشكوك فيها (قد تكون أقل فعلياً)', value: S(suspect, 'profit'), kind: 'money' },
+        { label: 'هامش الربح العام ٪', value: pct(totProfit, totRev), kind: 'pct' },
+        { label: 'مبيعات بلا تكاليف (خارج الربح)', value: S(none, 'revenue'), kind: 'money' },
+        { label: 'المحصّل من كل الطلبات أعلاه', value: S(list.map((o) => ({ p: money(o.paid) })), 'p'), kind: 'money' },
+      ];
+      const base = [col('number', 'الطلب'), col('date', 'التاريخ', 'date'), col('customer', 'العميل'), col('status', 'الحالة'), col('pay', 'الدفع'), col('total', 'الإجمالي', 'money'), col('paid', 'المدفوع', 'money')];
+      const money3 = [col('revenue', 'المبيعات قبل الضريبة', 'money'), col('cost', 'التكلفة', 'money'), col('profit', 'الربح', 'money'), col('margin', 'الهامش ٪', 'pct')];
+      const tot = (arr) => ({ number: 'المجموع', total: S(arr, 'total'), paid: S(arr, 'paid'), revenue: S(arr, 'revenue'), cost: S(arr, 'cost'), profit: S(arr, 'profit'), margin: pct(S(arr, 'profit'), S(arr, 'revenue')) });
+      return {
+        summary,
+        notes: [
+          'يشمل: كل طلب دُفع له عربون أو دُفع كاملاً (بلا عروض الأسعار والملغاة). «الدفع»: كامل إن لم يبق على العميل شيء، وإلا عربون.',
+          `«يُشتبه نقص تكاليفها»: طلب له تكاليف لكن فيه أصناف بلا تكلفة، أو بند تكلفة واحد لعدة أصناف، أو تكلفة صفر، أو هامش ربح ${AUDIT_HIGH_MARGIN}٪ فأكثر — راجعها وأكمل تكاليفها من «تعديل التكاليف».`,
+          '«الإدخالات»: أصناف لها تكلفة من مجموع الأصناف، و«+» بنود أخرى (تكاليف إضافية، موردون ومصانع، أتعاب موظفين، عمولات مصروفة).',
+          'الربح = المبيعات قبل الضريبة − التكاليف (ومنها العمولات المصروفة). الطلبات بلا تكاليف لا تدخل مجموع الأرباح.',
+        ],
+        tables: [
+          { title: `يُشتبه نقص تكاليفها (${suspect.length})`, columns: base.concat(money3, [col('entries', 'الإدخالات'), col('reason', 'السبب')]), rows: suspect, totals: suspect.length ? tot(suspect) : null, empty: 'لا يوجد' },
+          { title: `بلا تكاليف (${none.length})`, columns: base.concat([col('remaining', 'المتبقي', 'money'), col('revenue', 'المبيعات قبل الضريبة', 'money'), col('by', 'الموظف')]), rows: none,
+            totals: none.length ? { number: 'المجموع', total: S(none, 'total'), paid: S(none, 'paid'), remaining: S(none, 'remaining'), revenue: S(none, 'revenue') } : null, empty: 'لا يوجد' },
+          { title: `مكتملة التكاليف (${ok.length})`, columns: base.concat(money3, [col('entries', 'الإدخالات')]), rows: ok, totals: ok.length ? tot(ok) : null, empty: 'لا يوجد' },
+        ],
+      };
+    },
+  };
+
   /* 4) أداء الموظفين والمناديب */
   R.staff = {
     title: 'أداء الموظفين والمناديب',
@@ -660,7 +728,7 @@
     },
   };
 
-  const ORDER = ['orders', 'pending', 'commissions', 'pnl', 'staff', 'payments', 'receivables', 'expenses', 'custody', 'customers', 'visits'];
+  const ORDER = ['orders', 'pending', 'commissions', 'pnl', 'costAudit', 'staff', 'payments', 'receivables', 'expenses', 'custody', 'customers', 'visits'];
 
   function catalog(ctx) {
     return ORDER.filter((id) => !R[id].need || R[id].need(ctx)).map((id) => ({ id, title: R[id].title, desc: R[id].desc, usesStatus: !!R[id].usesStatus, usesInclude: !!R[id].usesInclude, includeNoPaid: !!R[id].includeNoPaid }));
