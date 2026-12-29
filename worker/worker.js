@@ -484,13 +484,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.58';
+const UPDATE_FALLBACK_VERSION = '1.1.59';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = '6dbd87f40de7d623407f14e46252200964717e1dc64b394c4997cee181136fb2';
+const UPDATE_FALLBACK_SHA256 = '1b4212a49599eaa268d851aea277daf694a0eaf643365f0cc2386622dec65508';
 const UPDATE_FALLBACK_NOTES = [
-  'تقرير جديد «مراجعة التكاليف والأرباح»: الطلبات المدفوع لها مصنّفة ومجموع الأرباح، PDF وواتساب',
-  'مستحقات الموظفين: قسم مستقل، وصرف مستحق واحد، والمرتبط بطلب يدخل تكلفته',
+  'قسم جديد «المعارض»: وثائق كل معرض (رخص، عدادات، عقود) وتنبيه قبل انتهائها',
+  'زر «جددت» يمدّ تاريخ الانتهاء سنة (قابلة للتعديل) ويحفظ سجل التجديد',
 ];
 
 function versionCodeOfName(v) {
