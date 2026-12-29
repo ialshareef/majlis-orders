@@ -174,6 +174,12 @@ try {
   const bell2 = await P.evaluate(() => { document.getElementById('btnNotif').click(); return new Promise((r) => setTimeout(() => r(document.getElementById('notifList').innerText), 600)); });
   ok(/تقترب نهاية «الهوية \/ الإقامة» — حسين/.test(bell2), 'الجرس: تنبيه الإقامة (40 يوماً ضمن تنبيه 60) باسم الموظف', bell2.slice(0, 200));
   await P.evaluate(() => { if (!document.getElementById('notifPanel').hidden) document.getElementById('btnNotif').click(); }); await sleep(300);
+  // الرئيسية: بطاقة «وثائق قريبة الانتهاء» فيها الإقامة، والضغط يفتح المعارض
+  await P.evaluate(() => document.querySelector('#mainNav [data-page="home"]').click()); await sleep(1200);
+  const hd = await P.evaluate(() => { const b = document.getElementById('homeDocs'); return { shown: !b.hidden, t: b.innerText.replace(/\s+/g, ' ') }; });
+  ok(hd.shown && /وثائق قريبة الانتهاء/.test(hd.t) && /الهوية \/ الإقامة — حسين/.test(hd.t) && /باقٍ 40 يوماً/.test(hd.t), 'الرئيسية: بطاقة «وثائق قريبة الانتهاء» بالإقامة وأيامها', hd);
+  await P.evaluate(() => document.querySelector('[data-hdoc]').click()); await sleep(900);
+  ok(await P.evaluate(() => document.getElementById('page-showrooms').classList.contains('active')), 'الضغط على الوثيقة في الرئيسية يفتح «المعارض والوثائق»');
   await P.evaluate(() => document.querySelector('[data-srkind=""]').click()); await sleep(400);
   // PDF مع مشاركة واتساب
   ok(await vis(P, '#srPdf') && await vis(P, '#srWa'), 'كشف PDF وبجانبه «مشاركة واتساب»');

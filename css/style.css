@@ -4253,3 +4253,8 @@ input[data-est="1"] { background: var(--warn-soft); }
 .sr-person h3 { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 1rem; }
 .sr-person h3 svg { width: 18px; height: 18px; }
 #srTabs .chip svg { width: 15px; height: 15px; }
+
+/* الرئيسية: وثائق قريبة الانتهاء */
+.home-docs .home-h h3 { display: inline-flex; align-items: center; gap: 6px; }
+.home-docs .home-h h3 svg { width: 18px; height: 18px; }
+.home-docs .hl-amt { font-size: .82rem; font-weight: 700; white-space: nowrap; }

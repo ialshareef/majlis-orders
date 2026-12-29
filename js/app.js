@@ -741,6 +741,24 @@
       .map((m) => `<button type="button" class="home-tile" data-hgo="${m.page}">${icon(m.i)}<span><b>${m.t}</b><small>${m.d}</small></span></button>`).join('');
     $$('[data-hgo]', $('#homeMap')).forEach((b) => b.addEventListener('click', () => showPage(b.dataset.hgo)));
     renderHomeExp();
+    renderHomeDocs();
+  }
+  /* الرئيسية: الوثائق المنتهية والقريبة الانتهاء (المعارض والموظفين) — للمديرين؛ تختفي البطاقة إن لم يقترب شيء */
+  function renderHomeDocs() {
+    const box = $('#homeDocs');
+    if (!box) return;
+    if (!srPerm()) { box.hidden = true; return; }
+    if (!srLoadedAt) { box.hidden = true; if (!srLoading) loadShowrooms().then(() => { if (document.body.dataset.page === 'home') renderHomeDocs(); }).catch(() => {}); return; }
+    const list = srEvents().filter((e) => e.st === 'expired' || e.st === 'soon');
+    box.hidden = !list.length;
+    if (!list.length) return;
+    const nExp = list.filter((e) => e.st === 'expired').length;
+    box.innerHTML = `<div class="home-h"><h3>${icon('calendar')} وثائق قريبة الانتهاء</h3><small class="hint">${nExp ? `${nExp} منتهية • ` : ''}${list.length - nExp} تنتهي خلال ${SR_SOON} يوماً</small></div>
+      <ul class="home-list">${list.slice(0, 6).map((e, i) => `<li><button type="button" data-hdoc="${i}"><span class="dot ${e.st === 'expired' ? 'bad' : 'warn'}"></span>
+        <span class="hl-main"><b>${esc(e.doc.label)} — ${esc(srName(e.sr))}</b><small>${e.doc.number ? `رقم <bdi dir="ltr">${esc(e.doc.number)}</bdi> • ` : ''}الانتهاء <bdi>${esc(fmtDate(e.doc.expiry))}</bdi></small></span>
+        <span class="hl-amt ${e.st === 'expired' ? 'neg' : 'warn-num'}">${esc(srStLabel(e))}</span>${icon('chevron')}</button></li>`).join('')}</ul>
+      ${list.length > 6 ? `<p class="hint">و${list.length - 6} غيرها في «المعارض والوثائق».</p>` : ''}`;
+    $$('[data-hdoc]', box).forEach((b) => b.addEventListener('click', () => { srTab = 'summary'; srKindF = ''; showPage('showrooms'); }));
   }
   $('#homeAllOrders').addEventListener('click', () => showPage('orders'));
 
@@ -9127,7 +9145,7 @@ function docTitle(order) {
     }; });
     srBadge();
   }
-  async function srRefresh() { srLoadedAt = 0; try { await loadShowrooms(); } catch (_) { /* */ } renderShowrooms(); renderNotifications(); }
+  async function srRefresh() { srLoadedAt = 0; try { await loadShowrooms(); } catch (_) { /* */ } renderShowrooms(); renderNotifications(); renderHomeDocs(); }
   function showroomForm(sr) {
     openModal(sr ? 'تعديل المعرض' : 'معرض جديد', `
       <label>اسم المعرض <input id="sfName" maxlength="80" value="${esc(sr ? sr.name : '')}" placeholder="مثال: المعرض الكبير"></label>
