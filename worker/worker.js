@@ -1525,7 +1525,8 @@ async function ensureShowrooms(env) {
 }
 const SR_DATE = (v) => { const d = String(v || '').trim(); return d && EXPENSE_DATE_RE.test(d) && !isNaN(Date.parse(d)) ? d : null; };
 const srStr = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
-const srOut = (r) => { const d = safeParse(r.data, {}) || {}; return { id: r.id, name: r.name, sort: Number(r.sort) || 0, address: d.address || '', notes: d.notes || '', docs: Array.isArray(d.docs) ? d.docs : [], updated_at: r.updated_at }; };
+// kind: showroom (معرض) أو staff (وثائق موظف: userId) — الجدول نفسه بلا هجرة
+const srOut = (r) => { const d = safeParse(r.data, {}) || {}; return { id: r.id, name: r.name, sort: Number(r.sort) || 0, kind: d.kind === 'staff' ? 'staff' : 'showroom', userId: d.userId || null, address: d.address || '', notes: d.notes || '', docs: Array.isArray(d.docs) ? d.docs : [], updated_at: r.updated_at }; };
 async function srRow(env, id) {
   await ensureShowrooms(env);
   const r = await env.DB.prepare('SELECT * FROM showrooms WHERE id = ?').bind(id).first();
@@ -1553,9 +1554,19 @@ async function saveShowroom(env, user, id, body) {
   if (!name) throw new HttpError(400, 'اسم المعرض مطلوب');
   const t = now();
   if (!id) {
+    let extra = {};
+    if (b.kind === 'staff') {
+      // وثائق موظف: مجموعة واحدة لكل مستخدم موجود
+      const u = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(String(b.userId || '')).first();
+      if (!u) throw new HttpError(400, 'الموظف غير موجود');
+      const all = (await env.DB.prepare('SELECT id, data FROM showrooms').all()).results || [];
+      const dup = all.find((r) => { const d = safeParse(r.data, {}) || {}; return d.kind === 'staff' && String(d.userId) === String(u.id); });
+      if (dup) return { ok: true, id: dup.id };
+      extra = { kind: 'staff', userId: u.id };
+    }
     const m = await env.DB.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM showrooms').first();
     const nid = uid();
-    await env.DB.prepare('INSERT INTO showrooms (id, name, sort, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(nid, name, (Number(m && m.m) || 0) + 1, JSON.stringify({ address: srStr(b.address, 200), notes: srStr(b.notes, 1000), docs: [] }), t, t).run();
+    await env.DB.prepare('INSERT INTO showrooms (id, name, sort, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(nid, name, (Number(m && m.m) || 0) + 1, JSON.stringify({ ...extra, address: srStr(b.address, 200), notes: srStr(b.notes, 1000), docs: [] }), t, t).run();
     return { ok: true, id: nid };
   }
   const row = await srRow(env, id);
@@ -1579,7 +1590,11 @@ function cleanSrDoc(b, prev) {
   const expiry = pick('expiry') ? SR_DATE(pick('expiry')) : null;
   if (pick('issued') && !issued) throw new HttpError(400, 'تاريخ الإصدار غير صالح');
   if (pick('expiry') && !expiry) throw new HttpError(400, 'تاريخ الانتهاء غير صالح');
-  return { type: srStr(pick('type'), 30) || 'other', label, number: srStr(pick('number'), 80), issued, expiry, notes: srStr(pick('notes'), 500) };
+  // التنبيه قبل الانتهاء بعدد أيام يحدده المستخدم لكل وثيقة (افتراضياً 30 في الواجهة)
+  const ad = pick('alertDays');
+  const alertDays = ad === '' || ad === null || ad === undefined ? null : Math.round(Number(ad));
+  if (alertDays !== null && !(alertDays >= 1 && alertDays <= 365)) throw new HttpError(400, 'أيام التنبيه بين 1 و365');
+  return { type: srStr(pick('type'), 30) || 'other', label, number: srStr(pick('number'), 80), issued, expiry, notes: srStr(pick('notes'), 500), alertDays };
 }
 async function saveShowroomDoc(env, user, sid, did, body) {
   const row = await srRow(env, sid);

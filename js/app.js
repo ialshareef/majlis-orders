@@ -8988,8 +8988,33 @@ function docTitle(order) {
   /* ---------------- المعارض: وثائق كل معرض (رخص، عدادات، عقود) وتنبيه قبل انتهائها ----------------
      من الخادم (/api/showrooms) للمديرين فقط. «الملخص» يرتّب الوثائق بالأقرب انتهاءً، و«جددت» يمدّ الانتهاء (سنة افتراضياً). */
   const SR_TYPES = { municipal: 'رخصة البلدية', electric: 'عداد الكهرباء', water: 'عداد المياه', civil: 'الدفاع المدني', lease: 'عقد الإيجار', cr: 'السجل التجاري', other: 'وثيقة أخرى' };
+  // وثائق الموظفين (المجموعة kind=staff في الجدول نفسه)
+  const STAFF_TYPES = { iqama: 'الهوية / الإقامة', passport: 'جواز السفر', driving: 'رخصة القيادة', insurance: 'التأمين الطبي', workpermit: 'رخصة العمل', contract: 'عقد العمل', health: 'الشهادة الصحية', other: 'وثيقة أخرى' };
   const SR_SOON = 60, SR_BELL_DAYS = 30;
-  let srList = [], srLoadedAt = 0, srLoading = null, srErr = '', srTab = 'summary';
+  let srList = [], srLoadedAt = 0, srLoading = null, srErr = '', srTab = 'summary', srKindF = '';
+  const srIsStaff = (sr) => !!sr && sr.kind === 'staff';
+  /** اسم المجموعة: المعرض باسمه، ووثائق الموظف باسم الموظف الحالي من صفحة المستخدمين */
+  const srName = (sr) => srIsStaff(sr) ? ((Store.getUser(sr.userId) || {}).name || sr.name || 'موظف') : sr.name;
+  const srAlert = (doc) => num(doc && doc.alertDays) > 0 ? num(doc.alertDays) : SR_BELL_DAYS;
+  /* التاريخ الهجري (أم القرى): عرض بجانب الميلادي، وتحويل ما يُكتب بالهجري (كما في الإقامة) إلى ميلادي */
+  const hijriFmt = (() => { try { return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (_) { return null; } })();
+  const hijriOf = (d) => { if (!d || !hijriFmt) return ''; try { return hijriFmt.format(new Date(d + 'T12:00:00')).replace(/\s*هـ$/, '') + ' هـ'; } catch (_) { return ''; } };
+  let hijriMap = null;
+  function hijriToGreg(text) {
+    const m = latinDigits(String(text || '')).trim().match(/^(\d{4})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})$/);
+    if (!m) return null;
+    if (!hijriMap) {
+      hijriMap = new Map();
+      try {
+        const f = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'numeric', year: 'numeric' });
+        for (let t = Date.UTC(2010, 0, 1), end = Date.UTC(2050, 0, 1); t < end; t += DAY_MS) {
+          const p = {}; f.formatToParts(new Date(t + 12 * 3600000)).forEach((x) => { p[x.type] = x.value; });
+          hijriMap.set(`${parseInt(p.year, 10)}/${+p.month}/${+p.day}`, new Date(t).toISOString().slice(0, 10));
+        }
+      } catch (_) { /* متصفح بلا تقويم هجري */ }
+    }
+    return hijriMap.get(`${+m[1]}/${+m[2]}/${+m[3]}`) || null;
+  }
   const srPerm = () => !!(currentUser && currentUser.role === 'admin' && Store.isRemote);
   async function loadShowrooms() {
     if (!srPerm()) { srList = []; return srList; }
@@ -9002,34 +9027,36 @@ function docTitle(order) {
     return srLoading;
   }
   /** كل وثائق المعارض بحالتها: المنتهية أولاً ثم الأقرب انتهاءً، والتي بلا تاريخ انتهاء في الآخر */
-  function srEvents(sid) {
+  function srEvents(sid, kind) {
     const ev = [];
-    srList.filter((s) => !sid || s.id === sid).forEach((sr) => (sr.docs || []).forEach((doc) => {
+    srList.filter((s) => (!sid || s.id === sid) && (!kind || (kind === 'staff') === srIsStaff(s))).forEach((sr) => (sr.docs || []).forEach((doc) => {
       const left = doc.expiry ? daysUntil(doc.expiry) : null;
-      ev.push({ sr, doc, left, st: left === null ? 'none' : left < 0 ? 'expired' : left <= SR_SOON ? 'soon' : 'ok' });
+      ev.push({ sr, doc, left, st: left === null ? 'none' : left < 0 ? 'expired' : left <= Math.max(SR_SOON, srAlert(doc)) ? 'soon' : 'ok' });
     }));
     return ev.sort((a, b) => (a.left === null ? 1e9 : a.left) - (b.left === null ? 1e9 : b.left));
   }
   const srStLabel = (e) => e.st === 'none' ? 'بلا تاريخ انتهاء' : e.left < 0 ? `منتهية منذ ${daysWord(-e.left)}` : e.left === 0 ? 'تنتهي اليوم' : `باقٍ ${daysWord(e.left)}`;
   function srBadge() {
-    const n = srEvents().filter((e) => e.st === 'expired' || (e.left !== null && e.left <= SR_BELL_DAYS)).length;
+    const n = srEvents().filter((e) => e.st === 'expired' || (e.left !== null && e.left <= srAlert(e.doc))).length;
     const b = $('#srNavBadge'); if (b) { b.textContent = n || ''; b.hidden = !n; }
   }
   async function renderShowrooms() {
     if (!canPage('showrooms')) return;
     if (!srLoadedAt) $('#srBody').innerHTML = '<p class="hint">جارٍ تحميل المعارض…</p>';
     try { await loadShowrooms(); } catch (_) { /* srErr */ }
-    if (srTab !== 'summary' && !srList.some((s) => s.id === srTab)) srTab = 'summary';
+    if (srTab !== 'summary' && srTab !== 'staff' && !srList.some((s) => s.id === srTab && !srIsStaff(s))) srTab = 'summary';
     $('#srTabs').innerHTML = [`<button type="button" class="chip${srTab === 'summary' ? ' on' : ''}" data-srtab="summary">الملخص</button>`]
-      .concat(srList.map((s) => `<button type="button" class="chip${srTab === s.id ? ' on' : ''}" data-srtab="${esc(s.id)}">${esc(s.name)}</button>`)).join('');
+      .concat(srList.filter((s) => !srIsStaff(s)).map((s) => `<button type="button" class="chip${srTab === s.id ? ' on' : ''}" data-srtab="${esc(s.id)}">${esc(s.name)}</button>`))
+      .concat([`<button type="button" class="chip${srTab === 'staff' ? ' on' : ''}" data-srtab="staff">${icon('users')} الموظفون</button>`]).join('');
     $$('[data-srtab]', $('#srTabs')).forEach((b) => { b.onclick = () => { srTab = b.dataset.srtab; renderShowrooms(); }; });
     const body = $('#srBody');
     const docCard = (e, showSr) => `<article class="sr-doc st-${e.st}">
-        <div class="sr-doc-h"><b>${esc(e.doc.label)}</b>${showSr ? `<span class="hint">${esc(e.sr.name)}</span>` : ''}<span class="sr-st">${esc(srStLabel(e))}</span></div>
+        <div class="sr-doc-h"><b>${esc(e.doc.label)}</b>${showSr ? `<span class="hint">${srIsStaff(e.sr) ? icon('user') + ' ' : ''}${esc(srName(e.sr))}</span>` : ''}<span class="sr-st">${esc(srStLabel(e))}</span></div>
         <div class="sr-doc-f">
           ${e.doc.number ? `<span>الرقم <b class="num" dir="ltr">${esc(e.doc.number)}</b></span>` : ''}
           ${e.doc.issued ? `<span>الإصدار <bdi class="num">${esc(fmtDate(e.doc.issued))}</bdi></span>` : ''}
-          <span>الانتهاء <b><bdi class="num">${e.doc.expiry ? esc(fmtDate(e.doc.expiry)) : '—'}</bdi></b></span>
+          <span>الانتهاء <b><bdi class="num">${e.doc.expiry ? esc(fmtDate(e.doc.expiry)) : '—'}</bdi></b>${e.doc.expiry && hijriOf(e.doc.expiry) ? ` <small class="hint">(${esc(hijriOf(e.doc.expiry))})</small>` : ''}</span>
+          <span class="hint">التنبيه قبل ${srAlert(e.doc)} يوماً</span>
         </div>
         ${e.doc.notes ? `<p class="hint sr-note">${esc(e.doc.notes)}</p>` : ''}
         <div class="btn-row sr-doc-a">
@@ -9040,7 +9067,7 @@ function docTitle(order) {
         ${(e.doc.history || []).length ? `<details class="sr-hist"><summary>سجل التجديد (${e.doc.history.length})</summary>${e.doc.history.slice().reverse().map((h) => `<small class="hint">جُدّد <bdi>${esc(fmtDate(localDate(h.at)))}</bdi>${h.by ? ' بواسطة ' + esc(h.by) : ''}: ${h.from ? `<bdi>${esc(fmtDate(h.from))}</bdi>` : '—'} ← <bdi>${esc(fmtDate(h.to))}</bdi></small>`).join('')}</details>` : ''}
       </article>`;
     if (srTab === 'summary') {
-      const all = srEvents();
+      const all = srEvents('', srKindF);
       const cnt = (st) => all.filter((e) => e.st === st).length;
       const urgent = all.filter((e) => e.st === 'expired' || e.st === 'soon');
       body.innerHTML = `${srErr ? `<p class="error">${esc(srErr)}</p>` : ''}
@@ -9048,12 +9075,27 @@ function docTitle(order) {
           <div class="stat${cnt('expired') ? ' neg' : ''}"><span>منتهية</span><b>${cnt('expired')}</b></div>
           <div class="stat${cnt('soon') ? ' remaining' : ''}"><span>تنتهي خلال ${SR_SOON} يوماً</span><b>${cnt('soon')}</b></div>
           <div class="stat"><span>سارية</span><b>${cnt('ok')}</b></div>
-          <div class="stat"><span>المعارض</span><b>${srList.length}</b><small>${all.length} وثيقة</small></div>
+          <div class="stat"><span>الوثائق</span><b>${all.length}</b><small>${srList.filter((s) => !srIsStaff(s)).length} معرض • ${srList.filter(srIsStaff).length} موظف</small></div>
         </div>
+        <div class="chip-group sr-kindf" role="group" aria-label="تصفية">${[['', 'الكل'], ['showroom', 'المعارض'], ['staff', 'الموظفون']].map(([k, t]) => `<button type="button" class="chip${srKindF === k ? ' on' : ''}" data-srkind="${k}">${t}</button>`).join('')}</div>
         <div class="card"><h3 class="sr-h">الأحداث المهمة</h3>
-          ${urgent.length ? `<div class="sr-docs">${urgent.map((e) => docCard(e, true)).join('')}</div>` : `<p class="hint">${all.length ? `لا وثائق منتهية أو تنتهي خلال ${SR_SOON} يوماً.` : 'لا وثائق بعد — افتح أي معرض من الأعلى وأضف وثائقه (رخصة البلدية، العدادات، العقود…).'}</p>`}
+          ${urgent.length ? `<div class="sr-docs">${urgent.map((e) => docCard(e, true)).join('')}</div>` : `<p class="hint">${all.length ? `لا وثائق منتهية أو تنتهي خلال ${SR_SOON} يوماً.` : 'لا وثائق بعد — افتح أي معرض أو «الموظفون» من الأعلى وأضف الوثائق (الرخص، العدادات، الهويات…).'}</p>`}
         </div>
         ${all.length > urgent.length ? `<details class="card sr-all"><summary>كل الوثائق (${all.length})</summary><div class="sr-docs">${all.filter((e) => !urgent.includes(e)).map((e) => docCard(e, true)).join('')}</div></details>` : ''}`;
+    } else if (srTab === 'staff') {
+      // كل المستخدمين النشطين (ومن له وثائق حتى لو أوقف)، ولكل منهم وثائقه
+      const groups = new Map(srList.filter(srIsStaff).map((g) => [String(g.userId), g]));
+      const people = db().users.filter((u) => u.active !== false || groups.has(String(u.id)))
+        .map((u) => ({ u, g: groups.get(String(u.id)) || null }))
+        .map((x) => ({ ...x, evs: x.g ? srEvents(x.g.id) : [] }))
+        .sort((a, b) => ((a.evs[0] && a.evs[0].left !== null ? a.evs[0].left : 1e9) - (b.evs[0] && b.evs[0].left !== null ? b.evs[0].left : 1e9)) || a.u.name.localeCompare(b.u.name, 'ar'));
+      body.innerHTML = `<p class="hint">هويات الموظفين وإقاماتهم وجوازاتهم ورخصهم وعقودهم — لكل وثيقة تنبيه قبل انتهائها بعدد الأيام الذي تختاره، ويمكن كتابة التاريخ بالهجري.</p>
+        ${people.map(({ u, g, evs }) => `<div class="card sr-person">
+          <div class="sr-info-h"><h3>${icon('user')} ${esc(u.name)} <small class="hint">${esc(ROLES[u.role] || u.role || '')}${u.active === false ? ' • موقوف' : ''}</small></h3>
+            <button type="button" class="btn small primary" data-srstaffadd="${esc(u.id)}">${icon('plus')} إضافة وثيقة</button></div>
+          ${evs.length ? `<div class="sr-docs">${evs.map((e) => docCard(e, false)).join('')}</div>` : '<p class="hint">لا وثائق بعد.</p>'}
+        </div>`).join('')}`;
+      $$('[data-srstaffadd]', body).forEach((b) => { b.onclick = () => srDocForm(groups.get(String(b.dataset.srstaffadd)) || null, null, b.dataset.srstaffadd); });
     } else {
       const sr = srList.find((s) => s.id === srTab);
       const evs = srEvents(sr.id);
@@ -9073,12 +9115,13 @@ function docTitle(order) {
       };
       $('#srDocAdd').onclick = () => srDocForm(sr, null);
     }
+    $$('[data-srkind]', body).forEach((b) => { b.onclick = () => { srKindF = b.dataset.srkind; renderShowrooms(); }; });
     const pick = (v) => { const [sid, did] = v.split('|'); const sr = srList.find((s) => s.id === sid); return { sr, doc: sr && (sr.docs || []).find((d) => d.id === did) }; };
     $$('[data-srrenew]', body).forEach((b) => { b.onclick = () => { const x = pick(b.dataset.srrenew); if (x.doc) srRenewForm(x.sr, x.doc); }; });
     $$('[data-sredit]', body).forEach((b) => { b.onclick = () => { const x = pick(b.dataset.sredit); if (x.doc) srDocForm(x.sr, x.doc); }; });
     $$('[data-srdel]', body).forEach((b) => { b.onclick = async () => {
       const x = pick(b.dataset.srdel); if (!x.doc) return;
-      if (!(await confirmDlg('حذف الوثيقة', `حذف «${x.doc.label}» من ${x.sr.name}؟`, 'حذف'))) return;
+      if (!(await confirmDlg('حذف الوثيقة', `حذف «${x.doc.label}» من ${srName(x.sr)}؟`, 'حذف'))) return;
       try { await Store.api('DELETE', `/api/showrooms/${encodeURIComponent(x.sr.id)}/docs/${encodeURIComponent(x.doc.id)}`); } catch (ex) { toast(humanError(ex && ex.message, 'تعذّر الحذف.'), true); return; }
       await srRefresh(); toast('حُذفت الوثيقة');
     }; });
@@ -9103,28 +9146,50 @@ function docTitle(order) {
       };
     }, 'drawer');
   }
-  function srDocForm(sr, doc) {
-    const t = doc ? doc.type : 'municipal';
-    openModal(doc ? 'تعديل وثيقة' : `إضافة وثيقة — ${sr.name}`, `
-      <label>النوع <select id="sdType">${Object.entries(SR_TYPES).map(([k, v]) => `<option value="${k}"${k === t ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      <label>الاسم <input id="sdLabel" maxlength="80" value="${esc(doc ? doc.label : SR_TYPES[t])}" placeholder="مثال: رخصة البلدية"></label>
-      <label>الرقم (رقم الرخصة أو العداد أو العقد) <input id="sdNum" maxlength="80" class="ltr" value="${esc(doc ? doc.number : '')}" autocomplete="off"></label>
+  /** sr: المجموعة (معرض أو وثائق موظف)؛ لموظف بلا مجموعة بعد: sr = null وstaffUserId رقمه فتُنشأ مجموعته عند الحفظ */
+  function srDocForm(sr, doc, staffUserId) {
+    const staff = srIsStaff(sr) || !!staffUserId;
+    const TYPES = staff ? STAFF_TYPES : SR_TYPES;
+    const t = doc ? doc.type : (staff ? 'iqama' : 'municipal');
+    const who = sr ? srName(sr) : ((Store.getUser(staffUserId) || {}).name || 'موظف');
+    openModal(doc ? 'تعديل وثيقة' : `إضافة وثيقة — ${who}`, `
+      <label>النوع <select id="sdType">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${k === t ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label>الاسم <input id="sdLabel" maxlength="80" value="${esc(doc ? doc.label : (TYPES[t] || ''))}" placeholder="${staff ? 'مثال: الإقامة' : 'مثال: رخصة البلدية'}"></label>
+      <label>الرقم ${staff ? '(رقم الهوية أو الإقامة أو الجواز…)' : '(رقم الرخصة أو العداد أو العقد)'} <input id="sdNum" maxlength="80" class="ltr" value="${esc(doc ? doc.number : '')}" autocomplete="off"></label>
       <div class="row2">
         <label>تاريخ الإصدار <input id="sdIssued" type="date" value="${esc(doc && doc.issued ? doc.issued : '')}"></label>
         <label>تاريخ الانتهاء <input id="sdExpiry" type="date" value="${esc(doc && doc.expiry ? doc.expiry : '')}"></label>
       </div>
-      <label>ملاحظة (اختياري) <input id="sdNotes" maxlength="500" value="${esc(doc ? doc.notes : '')}" placeholder="مثال: باسم المؤسسة، يُجدَّد من بلدي"></label>
-      <p class="hint">التنبيه يظهر في الجرس قبل الانتهاء بـ${SR_BELL_DAYS} يوماً، وفي «الملخص» قبل ${SR_SOON} يوماً.</p>
+      <div class="row2">
+        <label>أو الانتهاء بالهجري <input id="sdHijri" inputmode="numeric" class="ltr" placeholder="1448/05/20" autocomplete="off"></label>
+        <label>التنبيه قبل الانتهاء (يوم) <input id="sdAlert" type="text" inputmode="numeric" class="num" value="${esc(doc && doc.alertDays ? doc.alertDays : (staff && t === 'iqama' ? 60 : SR_BELL_DAYS))}"></label>
+      </div>
+      <p class="hint" id="sdHijriOut">${doc && doc.expiry && hijriOf(doc.expiry) ? 'بالهجري: ' + esc(hijriOf(doc.expiry)) : ''}</p>
+      <label>ملاحظة (اختياري) <input id="sdNotes" maxlength="500" value="${esc(doc ? doc.notes : '')}" placeholder="${staff ? 'مثال: تُجدَّد من أبشر' : 'مثال: باسم المؤسسة، يُجدَّد من بلدي'}"></label>
+      <p class="hint">يظهر التنبيه في الجرس قبل الانتهاء بعدد الأيام أعلاه، وفي «الملخص» قبل ${SR_SOON} يوماً على الأقل.</p>
       <p id="sdErr" class="error"></p>
       <div class="btn-row"><button class="btn" id="sdCancel">إلغاء</button><button class="btn primary" id="sdSave">${icon('save')} حفظ</button></div>`, (b) => {
-      const lbl = $('#sdLabel', b);
-      $('#sdType', b).onchange = (e) => { if (!lbl.value.trim() || Object.values(SR_TYPES).includes(lbl.value.trim())) lbl.value = e.target.value === 'other' ? '' : SR_TYPES[e.target.value]; };
+      const lbl = $('#sdLabel', b), exp = $('#sdExpiry', b), hj = $('#sdHijri', b), hjOut = $('#sdHijriOut', b);
+      $('#sdType', b).onchange = (e) => { if (!lbl.value.trim() || Object.values(TYPES).includes(lbl.value.trim())) lbl.value = e.target.value === 'other' ? '' : TYPES[e.target.value]; };
+      // الهجري ← الميلادي (أم القرى)، والميلادي يعرض مقابله الهجري
+      hj.addEventListener('input', () => {
+        if (!hj.value.trim()) { hjOut.textContent = ''; return; }
+        const g = hijriToGreg(hj.value);
+        if (g) { exp.value = g; hjOut.textContent = `= ${fmtDate(g)} ميلادي`; } else hjOut.textContent = 'اكتب التاريخ الهجري هكذا: 1448/05/20';
+      });
+      exp.addEventListener('change', () => { hjOut.textContent = exp.value && hijriOf(exp.value) ? 'بالهجري: ' + hijriOf(exp.value) : ''; });
       $('#sdCancel', b).onclick = closeModal;
       $('#sdSave', b).onclick = async () => {
-        const body = { type: $('#sdType', b).value, label: lbl.value.trim(), number: $('#sdNum', b).value.trim(), issued: $('#sdIssued', b).value || null, expiry: $('#sdExpiry', b).value || null, notes: $('#sdNotes', b).value.trim() };
+        const ad = latinDigits($('#sdAlert', b).value).trim();
+        const body = { type: $('#sdType', b).value, label: lbl.value.trim(), number: $('#sdNum', b).value.trim(), issued: $('#sdIssued', b).value || null, expiry: exp.value || null, notes: $('#sdNotes', b).value.trim(), alertDays: ad ? Number(ad) : null };
         if (!body.label) { $('#sdErr', b).textContent = 'اكتب اسم الوثيقة'; return; }
-        try { await Store.api(doc ? 'PUT' : 'POST', `/api/showrooms/${encodeURIComponent(sr.id)}/docs${doc ? '/' + encodeURIComponent(doc.id) : ''}`, body); }
-        catch (ex) { $('#sdErr', b).textContent = humanError(ex && ex.message, 'تعذّر الحفظ.'); return; }
+        if (body.alertDays !== null && !(body.alertDays >= 1 && body.alertDays <= 365)) { $('#sdErr', b).textContent = 'أيام التنبيه من 1 إلى 365'; return; }
+        if (hj.value.trim() && !hijriToGreg(hj.value)) { $('#sdErr', b).textContent = 'التاريخ الهجري غير صحيح (مثال: 1448/05/20)'; return; }
+        let gid = sr ? sr.id : null;
+        try {
+          if (!gid) { const r = await Store.api('POST', '/api/showrooms', { name: who, kind: 'staff', userId: staffUserId }); gid = r && r.id; }
+          await Store.api(doc ? 'PUT' : 'POST', `/api/showrooms/${encodeURIComponent(gid)}/docs${doc ? '/' + encodeURIComponent(doc.id) : ''}`, body);
+        } catch (ex) { $('#sdErr', b).textContent = humanError(ex && ex.message, 'تعذّر الحفظ.'); return; }
         closeModal(); await srRefresh(); toast(doc ? 'حُفظت الوثيقة' : 'أُضيفت الوثيقة');
       };
     }, 'drawer');
@@ -9134,7 +9199,7 @@ function docTitle(order) {
     const addMonths = (d, m) => { const x = new Date(d + 'T00:00:00'); x.setMonth(x.getMonth() + m); return localDate(x.toISOString()); };
     const base = doc.expiry || today();
     openModal(`تجديد «${doc.label}»`, `
-      <p>${esc(sr.name)}${doc.number ? ` — الرقم <b dir="ltr">${esc(doc.number)}</b>` : ''}</p>
+      <p>${esc(srName(sr))}${doc.number ? ` — الرقم <b dir="ltr">${esc(doc.number)}</b>` : ''}</p>
       <p>الانتهاء الحالي: <b><bdi>${doc.expiry ? esc(fmtDate(doc.expiry)) : 'غير محدد'}</bdi></b></p>
       <div class="chip-group sr-periods" role="group" aria-label="مدة التجديد">
         ${[[6, '6 أشهر'], [12, 'سنة'], [24, 'سنتان'], [36, '3 سنوات']].map(([m, t]) => `<button type="button" class="chip${m === 12 ? ' on' : ''}" data-srm="${m}">${t}</button>`).join('')}
@@ -9156,26 +9221,27 @@ function docTitle(order) {
   }
   /** كشف المعارض (PDF / مشاركة واتساب): كل المعارض في «الملخص»، أو المعرض المفتوح */
   async function exportShowroomsPdf(btn, share) {
-    const one = srTab !== 'summary' ? srList.find((s) => s.id === srTab) : null;
-    const list = one ? [one] : srList;
-    const C = (key, label, kind = 'text') => ({ key, label, kind });
-    const all = srEvents(one ? one.id : '');
+    const kind = srTab === 'staff' ? 'staff' : srTab === 'summary' ? srKindF : '';
+    const one = srTab !== 'summary' && srTab !== 'staff' ? srList.find((s) => s.id === srTab) : null;
+    const list = one ? [one] : srList.filter((s) => (!kind || (kind === 'staff') === srIsStaff(s)) && (!srIsStaff(s) || (s.docs || []).length));
+    const C = (key, label, kind2 = 'text') => ({ key, label, kind: kind2 });
+    const all = srEvents(one ? one.id : '', kind);
     const rep = {
-      id: 'showrooms', title: one ? `وثائق ${one.name}` : 'المعارض ووثائقها', period: 'حتى ' + fmtDate(today()), from: '', to: today(),
+      id: 'showrooms', title: one ? `وثائق ${one.name}` : kind === 'staff' ? 'وثائق الموظفين' : kind === 'showroom' ? 'وثائق المعارض' : 'المعارض والوثائق', period: 'حتى ' + fmtDate(today()), from: '', to: today(),
       summary: [
         { label: 'منتهية', value: all.filter((e) => e.st === 'expired').length, kind: 'num' },
         { label: `تنتهي خلال ${SR_SOON} يوماً`, value: all.filter((e) => e.st === 'soon').length, kind: 'num' },
         { label: 'سارية', value: all.filter((e) => e.st === 'ok').length, kind: 'num' },
         { label: 'عدد الوثائق', value: all.length, kind: 'num' },
       ],
-      tables: list.map((sr) => ({ title: sr.name + (sr.address ? ' — ' + sr.address : ''),
-        columns: [C('label', 'الوثيقة'), C('number', 'الرقم'), C('issued', 'الإصدار', 'date'), C('expiry', 'الانتهاء', 'date'), C('state', 'الحالة')],
-        rows: srEvents(sr.id).map((e) => ({ label: e.doc.label, number: e.doc.number || '', issued: e.doc.issued || '', expiry: e.doc.expiry || '', state: srStLabel(e) })), empty: 'لا وثائق' })),
+      tables: list.map((sr) => ({ title: (srIsStaff(sr) ? 'الموظف: ' : '') + srName(sr) + (sr.address ? ' — ' + sr.address : ''),
+        columns: [C('label', 'الوثيقة'), C('number', 'الرقم'), C('issued', 'الإصدار', 'date'), C('expiry', 'الانتهاء', 'date'), C('hijri', 'بالهجري'), C('state', 'الحالة')],
+        rows: srEvents(sr.id).map((e) => ({ label: e.doc.label, number: e.doc.number || '', issued: e.doc.issued || '', expiry: e.doc.expiry || '', hijri: e.doc.expiry ? hijriOf(e.doc.expiry) : '', state: srStLabel(e) })), empty: 'لا وثائق' })),
       notes: [`«تنتهي قريباً»: خلال ${SR_SOON} يوماً. «جددت» في التطبيق يمدّ تاريخ الانتهاء ويحفظ سجل التجديد.`],
     };
     const meta = [['المتجر', settings().shopName || 'أصالة نجد'], ['صُدِّر في', fmtDateTime(Store.now())], ['أعدّه', (currentUser && currentUser.name) || '']];
     const urgent = all.filter((e) => e.st === 'expired' || e.st === 'soon');
-    const caption = [`*${rep.title}*`, urgent.length ? urgent.slice(0, 8).map((e) => `• ${e.doc.label} — ${e.sr.name}: ${srStLabel(e)}`).join('\n') : 'لا وثائق منتهية أو قريبة الانتهاء.', 'التفاصيل في الملف المرفق.'].join('\n');
+    const caption = [`*${rep.title}*`, urgent.length ? urgent.slice(0, 8).map((e) => `• ${e.doc.label} — ${srName(e.sr)}: ${srStLabel(e)}`).join('\n') : 'لا وثائق منتهية أو قريبة الانتهاء.', 'التفاصيل في الملف المرفق.'].join('\n');
     await repPdfRender(rep, meta, 'showrooms-' + today() + '.pdf', btn, { share: !!share, caption });
   }
   $('#srAdd').addEventListener('click', () => showroomForm(null));
@@ -9300,13 +9366,13 @@ function docTitle(order) {
         }
       }
     });
-    // 6) وثائق المعارض: تنتهي خلال 30 يوماً أو انتهت (للمديرين). المعرّف يتغيّر بالتجديد فيظهر التنبيه من جديد للتاريخ الجديد
+    // 6) وثائق المعارض والموظفين: تنتهي خلال أيام تنبيه الوثيقة (30 افتراضياً) أو انتهت (للمديرين). المعرّف يتغيّر بالتجديد فيظهر التنبيه من جديد للتاريخ الجديد
     if (srPerm()) {
       if (!srLoadedAt && !srLoading) loadShowrooms().then(() => renderNotifications()).catch(() => {});
-      srEvents().filter((e) => e.left !== null && e.left <= SR_BELL_DAYS).forEach((e) => out.push({
+      srEvents().filter((e) => e.left !== null && e.left <= srAlert(e.doc)).forEach((e) => out.push({
         id: `sr:${e.doc.id}:${e.doc.expiry}`, kind: 'showroom', orderId: '', late: e.left < 0,
-        at: new Date(Math.min(Date.now(), new Date(e.doc.expiry + 'T09:00:00').getTime() - SR_BELL_DAYS * DAY_MS)).toISOString(),
-        title: e.left < 0 ? `انتهت «${e.doc.label}» — ${e.sr.name}` : `تقترب نهاية «${e.doc.label}» — ${e.sr.name}`,
+        at: new Date(Math.min(Date.now(), new Date(e.doc.expiry + 'T09:00:00').getTime() - srAlert(e.doc) * DAY_MS)).toISOString(),
+        title: e.left < 0 ? `انتهت «${e.doc.label}» — ${srName(e.sr)}` : `تقترب نهاية «${e.doc.label}» — ${srName(e.sr)}`,
         text: `${e.doc.number ? 'رقم ' + e.doc.number + ' • ' : ''}الانتهاء ${fmtDate(e.doc.expiry)} — اضغط للتجديد`,
         when: e.left < 0 ? `انتهت قبل ${daysWord(-e.left)}` : e.left === 0 ? 'تنتهي اليوم' : `باقٍ ${daysWord(e.left)}`,
       }));
@@ -9371,7 +9437,7 @@ function docTitle(order) {
     st.read.add(nid);
     writeNotifState();
     if (nid.startsWith('backup:')) { closeNotifPanel(); await exportBackup(); return; }
-    if (nid.startsWith('sr:')) { closeNotifPanel(); srTab = 'summary'; showPage('showrooms'); renderNotifications(); return; }
+    if (nid.startsWith('sr:')) { closeNotifPanel(); srTab = 'summary'; srKindF = ''; showPage('showrooms'); renderNotifications(); return; }
     const o = db().orders.find((x) => x.id === oid);
     if (!o) { toast('هذا الطلب لم يعد موجوداً', true); renderNotifications(); return; }
     closeNotifPanel();

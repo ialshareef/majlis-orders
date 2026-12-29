@@ -4247,3 +4247,9 @@ input[data-est="1"] { background: var(--warn-soft); }
 .sr-all > summary { cursor: pointer; font-weight: 600; min-height: 36px; display: flex; align-items: center; }
 .sr-all .sr-docs { margin-top: 10px; }
 .sr-periods { margin: 8px 0; flex-wrap: wrap; }
+
+/* المعارض والوثائق: تصفية الملخص وبطاقة الموظف */
+.sr-kindf { margin: 0 0 12px; flex-wrap: wrap; }
+.sr-person h3 { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 1rem; }
+.sr-person h3 svg { width: 18px; height: 18px; }
+#srTabs .chip svg { width: 15px; height: 15px; }

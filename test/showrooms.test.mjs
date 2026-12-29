@@ -79,6 +79,14 @@ const one = (env, sql, ...a) => env.DB.db.prepare(sql).get(...a);
   ok(rn.status === 200 && doc.expiry === '2027-12-01' && doc.number === '7654321' && doc.history.length === 1 && doc.history[0].from === '2026-12-01' && doc.history[0].to === '2027-12-01' && doc.history[0].by === 'مدير', '«جددت»: الانتهاء صار 2027-12-01 والسجل يحفظ من/إلى ومن جدّد', doc);
   const sm = (await C('t-owner', 'GET', '/api/showrooms')).data.showrooms.find((s) => s.id === small);
   ok(sm.name === 'معرض الملز' && sm.address === 'الرياض — الملز' && sm.notes === 'قرب الإشارة', 'بيانات المعرض محفوظة');
+  // وثائق الموظفين: مجموعة لكل مستخدم (بلا تكرار)، ووثيقة بأيام تنبيه خاصة
+  const g1 = await C('t-owner', 'POST', '/api/showrooms', { name: 'موظف', kind: 'staff', userId: 'u-st' });
+  const g2 = await C('t-owner', 'POST', '/api/showrooms', { name: 'موظف', kind: 'staff', userId: 'u-st' });
+  ok(g1.status === 200 && g2.data.id === g1.data.id && (await C('t-owner', 'POST', '/api/showrooms', { name: 'x', kind: 'staff', userId: 'nobody' })).status === 400, 'وثائق الموظف: مجموعة واحدة لكل مستخدم موجود');
+  const iq = await C('t-owner', 'POST', `/api/showrooms/${g1.data.id}/docs`, { type: 'iqama', label: 'الهوية / الإقامة', number: '2412345678', expiry: '2027-03-01', alertDays: 60 });
+  const g = (await C('t-owner', 'GET', '/api/showrooms')).data.showrooms.find((s) => s.id === g1.data.id);
+  ok(iq.status === 200 && g.kind === 'staff' && g.userId === 'u-st' && g.docs[0].alertDays === 60, 'إقامة الموظف برقمها وتنبيه قبل 60 يوماً', g);
+  ok((await C('t-owner', 'POST', `/api/showrooms/${g1.data.id}/docs`, { label: 'x', alertDays: 999 })).status === 400, 'أيام التنبيه خارج 1–365 مرفوضة');
   ok((await C('t-owner', 'DELETE', `/api/showrooms/${small}/docs/${d1.data.id}`)).status === 200 && (await C('t-owner', 'GET', '/api/showrooms')).data.showrooms.find((s) => s.id === small).docs.length === 0, 'حذف الوثيقة');
 }
 

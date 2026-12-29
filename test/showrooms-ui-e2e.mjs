@@ -109,7 +109,7 @@ try {
   ok(await vis(P, '#mainNav [data-page="showrooms"]'), 'القائمة: قسم «المعارض» للمدير');
   await goSr(P);
   const tabs = await P.evaluate(() => [...document.querySelectorAll('#srTabs [data-srtab]')].map((b) => b.textContent.trim()));
-  ok(tabs.join() === 'الملخص,المعرض الصغير,المعرض الكبير', 'التبويبات: الملخص والمعرضان الافتراضيان', tabs);
+  ok(tabs.join() === 'الملخص,المعرض الصغير,المعرض الكبير,الموظفون', 'التبويبات: الملخص والمعرضان الافتراضيان و«الموظفون»', tabs);
   // إضافة وثيقتين للمعرض الصغير: منتهية بعد 10 أيام، وسارية بعد سنتين
   await P.evaluate(() => [...document.querySelectorAll('#srTabs [data-srtab]')][1].click()); await sleep(600);
   const addDoc = async (type, num, exp) => {
@@ -149,6 +149,32 @@ try {
   await P.evaluate(() => { document.getElementById('sfName').value = 'معرض جدة الجديد'; document.getElementById('sfAddr').value = 'جدة — التحلية'; }); await click(P, '#sfSave'); await waitModalClosed(P); await sleep(900);
   const tabs2 = await P.evaluate(() => [...document.querySelectorAll('#srTabs [data-srtab]')].map((b) => b.textContent.trim()));
   ok(tabs2.includes('معرض جدة الجديد') && /جدة — التحلية/.test(await txt(P, '#srBody')), 'إضافة معرض جديد وتعديل اسمه وعنوانه', tabs2);
+  // الموظفون: إقامة لموظف بتاريخ انتهاء مكتوب بالهجري وتنبيه قبل 60 يوماً
+  await P.evaluate(() => document.querySelector('#srTabs [data-srtab="staff"]').click()); await sleep(700);
+  const staffTxt = (await txt(P, '#srBody')).replace(/\s+/g, ' ');
+  ok(/المالك/.test(staffTxt) && /موظف/.test(staffTxt) && /حسين/.test(staffTxt), 'تبويب «الموظفون»: كل المستخدمين ولكل منهم «إضافة وثيقة»', staffTxt.slice(0, 200));
+  // تاريخ هجري بعد نحو 40 يوماً: نحسبه من المتصفح نفسه (أم القرى)
+  const target = addOff(40);
+  const hij = await P.evaluate((d) => { const p = {}; new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(new Date(d + 'T12:00:00')).forEach((x) => { p[x.type] = x.value; }); return `${parseInt(p.year, 10)}/${p.month}/${p.day}`; }, target);
+  await P.evaluate(() => document.querySelector('[data-srstaffadd="2"]').click()); await P.waitForSelector('#sdHijri', { visible: true });
+  const pre = await P.evaluate(() => [document.getElementById('sdType').value, document.getElementById('sdLabel').value, document.getElementById('sdAlert').value]);
+  await P.evaluate((h) => { document.getElementById('sdNum').value = '2412345678'; const x = document.getElementById('sdHijri'); x.value = h; x.dispatchEvent(new Event('input', { bubbles: true })); }, hij);
+  const conv = await P.evaluate(() => [document.getElementById('sdExpiry').value, document.getElementById('sdHijriOut').textContent]);
+  ok(pre.join() === 'iqama,الهوية / الإقامة,60' && conv[0] === target, 'إضافة وثيقة موظف: «الهوية / الإقامة» وتنبيه 60 يوماً افتراضياً، والهجري يتحوّل لميلادي', { pre, hij, conv, target });
+  await click(P, '#sdSave'); await waitModalClosed(P); await sleep(1200);
+  const g = DB.db.prepare('SELECT data FROM showrooms').all().map((r) => JSON.parse(r.data)).find((d) => d.kind === 'staff');
+  ok(g && g.userId === '2' && g.docs[0].number === '2412345678' && g.docs[0].expiry === target && g.docs[0].alertDays === 60, 'الخادم: مجموعة وثائق للموظف وإقامته بتاريخها وتنبيهها', g);
+  const card = (await txt(P, '#srBody')).replace(/\s+/g, ' ');
+  ok(/هـ\)/.test(card) && /التنبيه قبل 60 يوماً/.test(card) && /باقٍ 40 يوماً/.test(card), 'بطاقة الإقامة: الهجري بجانب الميلادي وأيام التنبيه والمتبقي', card.slice(0, 300));
+  // الملخص: الإقامة ضمن الأحداث المهمة باسم الموظف، والتصفية «الموظفون»
+  await P.evaluate(() => document.querySelector('#srTabs [data-srtab="summary"]').click()); await sleep(600);
+  await P.evaluate(() => document.querySelector('[data-srkind="staff"]').click()); await sleep(500);
+  const sf = (await txt(P, '#srBody')).replace(/\s+/g, ' ');
+  ok(/الهوية \/ الإقامة/.test(sf) && /حسين/.test(sf) && !/رخصة البلدية/.test(sf), 'الملخص بتصفية «الموظفون»: الإقامة فقط باسم الموظف (حسين)', sf.slice(0, 260));
+  const bell2 = await P.evaluate(() => { document.getElementById('btnNotif').click(); return new Promise((r) => setTimeout(() => r(document.getElementById('notifList').innerText), 600)); });
+  ok(/تقترب نهاية «الهوية \/ الإقامة» — حسين/.test(bell2), 'الجرس: تنبيه الإقامة (40 يوماً ضمن تنبيه 60) باسم الموظف', bell2.slice(0, 200));
+  await P.evaluate(() => { if (!document.getElementById('notifPanel').hidden) document.getElementById('btnNotif').click(); }); await sleep(300);
+  await P.evaluate(() => document.querySelector('[data-srkind=""]').click()); await sleep(400);
   // PDF مع مشاركة واتساب
   ok(await vis(P, '#srPdf') && await vis(P, '#srWa'), 'كشف PDF وبجانبه «مشاركة واتساب»');
   await P.evaluate(() => {
@@ -163,7 +189,7 @@ try {
   ok(f && f.head === '%PDF-' && f.size > 5000, 'كشف المعارض: ملف PDF حقيقي', f);
   // الجوال
   await P.setViewport({ width: 375, height: 812 }); await sleep(500);
-  if (process.env.SR_SHOT) { await P.evaluate(() => { [...document.querySelectorAll('#srTabs [data-srtab]')][1].click(); }); await sleep(700); await P.evaluate(() => { document.querySelectorAll('.hj-dim, .toast').forEach((e) => { e.style.display = 'none'; }); window.scrollTo(0, 0); }); await sleep(300); await P.screenshot({ path: process.env.SR_SHOT }); }
+  if (process.env.SR_SHOT) { await P.evaluate(() => { document.querySelector('#srTabs [data-srtab="staff"]').click(); }); await sleep(700); await P.evaluate(() => { document.querySelectorAll('.hj-dim, .toast').forEach((e) => { e.style.display = 'none'; }); window.scrollTo(0, 0); }); await sleep(300); await P.screenshot({ path: process.env.SR_SHOT }); }
   const ov = await P.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll('#page-showrooms *')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > w + 1).map((e) => e.tagName + '.' + e.className).slice(0, 4); });
   ok(!ov.length, 'الجوال 375px: صفحة المعارض بلا تمرير أفقي', ov);
   await P.browserContext().close();
