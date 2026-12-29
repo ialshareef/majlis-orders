@@ -367,3 +367,14 @@ CREATE TABLE IF NOT EXISTS staff_dues (
 
 CREATE INDEX IF NOT EXISTS staff_dues_user_idx ON staff_dues(user_id);
 CREATE INDEX IF NOT EXISTS staff_dues_expense_idx ON staff_dues(expense_id);
+
+-- المعارض (012) — بموافقة صريحة من المالك (2026-12-29): كل معرض صف واحد، وdata = JSON: العنوان والملاحظات والوثائق
+-- (رخصة البلدية، العدادات، الدفاع المدني، الإيجار… لكل منها الرقم وتاريخ الإصدار والانتهاء وسجل التجديد). للمديرين فقط.
+CREATE TABLE IF NOT EXISTS showrooms (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  sort       INTEGER NOT NULL DEFAULT 0,
+  data       TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

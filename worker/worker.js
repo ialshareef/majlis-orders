@@ -404,6 +404,24 @@ async function route(request, env, url) {
   const mCus = path.match(/^\/api\/custody\/([^/]+)$/);
   if (mCus && method === 'PUT') { requireAnyPerm(user, ['expenses.edit_own', 'expenses.edit_all']); return updateCustody(env, user, decodeURIComponent(mCus[1]), body); }
   if (mCus && method === 'DELETE') { requireAnyPerm(user, ['expenses.delete_own', 'expenses.delete_all']); return deleteCustody(env, user, decodeURIComponent(mCus[1])); }
+  // --- المعارض ووثائقها (للمديرين فقط) ---
+  if (path === '/api/showrooms' || path.startsWith('/api/showrooms/')) {
+    requireManager(user);
+    if (path === '/api/showrooms' && method === 'GET') return listShowrooms(env);
+    if (path === '/api/showrooms' && method === 'POST') return saveShowroom(env, user, null, body);
+    const mDoc = path.match(/^\/api\/showrooms\/([^/]+)\/docs(?:\/([^/]+))?(\/renew)?$/);
+    if (mDoc) {
+      const sid = decodeURIComponent(mDoc[1]), did = mDoc[2] ? decodeURIComponent(mDoc[2]) : null;
+      if (!did && method === 'POST') return saveShowroomDoc(env, user, sid, null, body);
+      if (did && mDoc[3] && method === 'POST') return renewShowroomDoc(env, user, sid, did, body);
+      if (did && !mDoc[3] && method === 'PUT') return saveShowroomDoc(env, user, sid, did, body);
+      if (did && !mDoc[3] && method === 'DELETE') return deleteShowroomDoc(env, sid, did);
+    }
+    const mSr = path.match(/^\/api\/showrooms\/([^/]+)$/);
+    if (mSr && method === 'PUT') return saveShowroom(env, user, decodeURIComponent(mSr[1]), body);
+    if (mSr && method === 'DELETE') return deleteShowroom(env, decodeURIComponent(mSr[1]));
+    throw new HttpError(404, 'المسار غير موجود');
+  }
   // --- مستحقات الموظفين: العرض بصلاحيات عرض المصروفات (‎_own لمستحقاتك)، والتسجيل والصرف والتعديل للإدارة (‎_all) ---
   if (path === '/api/dues' && method === 'GET') { requireAnyPerm(user, ['expenses.view_own', 'expenses.view_all']); return listDues(env, user); }
   if (path === '/api/dues' && method === 'POST') { requirePerm(user, 'expenses.add_all'); return saveDue(env, user, body); }
@@ -1489,6 +1507,119 @@ async function deleteCustody(env, user, id) {
   if (!row) throw new HttpError(404, 'الاستلام غير موجود');
   if (!custPerm(user, 'delete', row)) throw new HttpError(403, 'غير مصرح');
   await env.DB.prepare('DELETE FROM custody_receipts WHERE id = ?').bind(id).run();
+  return { ok: true };
+}
+
+/* ---------------- المعارض (الهجرة 012، بموافقة المالك 2026-12-29) ----------------
+   كل معرض: الاسم والعنوان والملاحظات ووثائقه (رخصة، عداد، عقد…) بأرقامها وتواريخ إصدارها وانتهائها.
+   «جددت» يمدّ تاريخ الانتهاء (افتراضياً سنة في الواجهة) ويحفظ سجل التجديد. للمديرين (الدور admin) فقط. */
+function requireManager(user) {
+  if (!user || user.role !== 'admin') throw new HttpError(403, 'المعارض للإدارة فقط');
+}
+const SHOWROOMS_TABLE_SQL = "CREATE TABLE IF NOT EXISTS showrooms (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)";
+const showroomsReady = new WeakSet();
+async function ensureShowrooms(env) {
+  if (showroomsReady.has(env.DB)) return;
+  await env.DB.prepare(SHOWROOMS_TABLE_SQL).run().catch(ignoreExistsObject);
+  showroomsReady.add(env.DB);
+}
+const SR_DATE = (v) => { const d = String(v || '').trim(); return d && EXPENSE_DATE_RE.test(d) && !isNaN(Date.parse(d)) ? d : null; };
+const srStr = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+const srOut = (r) => { const d = safeParse(r.data, {}) || {}; return { id: r.id, name: r.name, sort: Number(r.sort) || 0, address: d.address || '', notes: d.notes || '', docs: Array.isArray(d.docs) ? d.docs : [], updated_at: r.updated_at }; };
+async function srRow(env, id) {
+  await ensureShowrooms(env);
+  const r = await env.DB.prepare('SELECT * FROM showrooms WHERE id = ?').bind(id).first();
+  if (!r) throw new HttpError(404, 'المعرض غير موجود');
+  return r;
+}
+async function srWrite(env, row, data, name) {
+  await env.DB.prepare('UPDATE showrooms SET name = ?, data = ?, updated_at = ? WHERE id = ?').bind(name || row.name, JSON.stringify(data), now(), row.id).run();
+}
+async function listShowrooms(env) {
+  await ensureShowrooms(env);
+  let rows = (await env.DB.prepare('SELECT * FROM showrooms ORDER BY sort, created_at').all()).results || [];
+  // أول استخدام: المعرضان الحاليان جاهزان للتعبئة (ويمكن تغيير الاسمين أو حذفهما)
+  if (!rows.length) {
+    const t = now();
+    await env.DB.batch([['المعرض الصغير', 1], ['المعرض الكبير', 2]].map(([n, i]) => env.DB.prepare('INSERT INTO showrooms (id, name, sort, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(uid(), n, i, '{"docs":[]}', t, t)));
+    rows = (await env.DB.prepare('SELECT * FROM showrooms ORDER BY sort, created_at').all()).results || [];
+  }
+  return { ok: true, showrooms: rows.map(srOut) };
+}
+async function saveShowroom(env, user, id, body) {
+  await ensureShowrooms(env);
+  const b = body || {};
+  const name = srStr(b.name, 80);
+  if (!name) throw new HttpError(400, 'اسم المعرض مطلوب');
+  const t = now();
+  if (!id) {
+    const m = await env.DB.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM showrooms').first();
+    const nid = uid();
+    await env.DB.prepare('INSERT INTO showrooms (id, name, sort, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(nid, name, (Number(m && m.m) || 0) + 1, JSON.stringify({ address: srStr(b.address, 200), notes: srStr(b.notes, 1000), docs: [] }), t, t).run();
+    return { ok: true, id: nid };
+  }
+  const row = await srRow(env, id);
+  const d = safeParse(row.data, {}) || {};
+  d.address = srStr(b.address !== undefined ? b.address : d.address, 200);
+  d.notes = srStr(b.notes !== undefined ? b.notes : d.notes, 1000);
+  await srWrite(env, row, d, name);
+  return { ok: true, id };
+}
+async function deleteShowroom(env, id) {
+  await srRow(env, id);
+  await env.DB.prepare('DELETE FROM showrooms WHERE id = ?').bind(id).run();
+  return { ok: true };
+}
+function cleanSrDoc(b, prev) {
+  const x = b || {};
+  const pick = (k) => (x[k] !== undefined ? x[k] : prev ? prev[k] : '');
+  const label = srStr(pick('label'), 80);
+  if (!label) throw new HttpError(400, 'اسم الوثيقة مطلوب (مثال: رخصة البلدية)');
+  const issued = pick('issued') ? SR_DATE(pick('issued')) : null;
+  const expiry = pick('expiry') ? SR_DATE(pick('expiry')) : null;
+  if (pick('issued') && !issued) throw new HttpError(400, 'تاريخ الإصدار غير صالح');
+  if (pick('expiry') && !expiry) throw new HttpError(400, 'تاريخ الانتهاء غير صالح');
+  return { type: srStr(pick('type'), 30) || 'other', label, number: srStr(pick('number'), 80), issued, expiry, notes: srStr(pick('notes'), 500) };
+}
+async function saveShowroomDoc(env, user, sid, did, body) {
+  const row = await srRow(env, sid);
+  const d = safeParse(row.data, {}) || {};
+  d.docs = Array.isArray(d.docs) ? d.docs : [];
+  if (!did) {
+    if (d.docs.length >= 100) throw new HttpError(400, 'الحد 100 وثيقة للمعرض');
+    const doc = { id: uid(), ...cleanSrDoc(body, null), history: [], created_at: now() };
+    d.docs.push(doc);
+    await srWrite(env, row, d);
+    return { ok: true, id: doc.id };
+  }
+  const i = d.docs.findIndex((x) => x && x.id === did);
+  if (i < 0) throw new HttpError(404, 'الوثيقة غير موجودة');
+  d.docs[i] = { ...d.docs[i], ...cleanSrDoc(body, d.docs[i]) };
+  await srWrite(env, row, d);
+  return { ok: true, id: did };
+}
+async function deleteShowroomDoc(env, sid, did) {
+  const row = await srRow(env, sid);
+  const d = safeParse(row.data, {}) || {};
+  const before = (d.docs || []).length;
+  d.docs = (d.docs || []).filter((x) => x && x.id !== did);
+  if (d.docs.length === before) throw new HttpError(404, 'الوثيقة غير موجودة');
+  await srWrite(env, row, d);
+  return { ok: true };
+}
+/** «جددت»: تاريخ انتهاء جديد (بعد القديم) مع سجل: متى ومن ومن أي تاريخ إلى أي تاريخ */
+async function renewShowroomDoc(env, user, sid, did, body) {
+  const row = await srRow(env, sid);
+  const d = safeParse(row.data, {}) || {};
+  const doc = (d.docs || []).find((x) => x && x.id === did);
+  if (!doc) throw new HttpError(404, 'الوثيقة غير موجودة');
+  const expiry = SR_DATE(body && body.expiry);
+  if (!expiry) throw new HttpError(400, 'تاريخ الانتهاء الجديد غير صالح');
+  if (doc.expiry && expiry <= doc.expiry) throw new HttpError(400, 'تاريخ الانتهاء الجديد يجب أن يكون بعد الحالي');
+  doc.history = (Array.isArray(doc.history) ? doc.history : []).concat([{ at: now(), by: user.name || '', from: doc.expiry || null, to: expiry }]).slice(-30);
+  doc.issued = SR_DATE(body && body.issued) || doc.issued || null;
+  doc.expiry = expiry;
+  await srWrite(env, row, d);
   return { ok: true };
 }
 

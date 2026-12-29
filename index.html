@@ -192,6 +192,7 @@
         <button type="button" data-page="reports" data-also="bi visits" title="التقارير والتحليلات"><svg><use href="#i-chart"/></svg><span>التقارير والتحليلات</span></button>
         <button type="button" data-page="whatsapp" title="إشعارات واتساب" hidden><svg><use href="#i-whatsapp"/></svg><span>إشعارات واتساب</span><span class="notif-badge" id="waBadge" hidden></span></button>
         <span class="sb-group" data-admin>الإدارة</span>
+        <button type="button" data-page="showrooms" title="المعارض" hidden><svg><use href="#i-home"/></svg><span>المعارض</span><span class="notif-badge" id="srNavBadge" hidden></span></button>
         <button type="button" data-page="purchases" title="المشتريات" hidden><svg><use href="#i-receipt"/></svg><span>المشتريات</span></button>
         <button type="button" data-page="items" data-admin title="الأصناف والأسعار"><svg><use href="#i-tag"/></svg><span>الأصناف والأسعار</span></button>
         <!-- المستخدمون + نشاط الموظفين (سجل التحديثات) -->
@@ -896,6 +897,19 @@
       </header>
       <div class="stats-row" id="duesStats"></div>
       <div class="dues-box" id="duesBox"></div>
+    </section>
+
+    <section id="page-showrooms" class="page">
+      <header class="page-head">
+        <div class="ph-title"><h2>المعارض</h2><p>بيانات كل معرض ووثائقه (الرخص والعدادات والعقود) وتنبيه قبل انتهائها — «جددت» يمدّ تاريخ الانتهاء.</p></div>
+        <div class="actions">
+          <button id="srWa" class="btn" type="button"><svg><use href="#i-whatsapp"/></svg> مشاركة واتساب</button>
+          <button id="srPdf" class="btn" type="button"><svg><use href="#i-download"/></svg> كشف PDF</button>
+          <button id="srAdd" class="btn primary" type="button"><svg><use href="#i-plus"/></svg> معرض جديد</button>
+        </div>
+      </header>
+      <div class="seg-chips sr-tabs" id="srTabs" role="tablist" aria-label="المعارض"></div>
+      <div id="srBody"></div>
     </section>
 
     <section id="page-whatsapp" class="page">
