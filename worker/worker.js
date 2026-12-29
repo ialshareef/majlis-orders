@@ -484,13 +484,13 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.59';
+const UPDATE_FALLBACK_VERSION = '1.1.60';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = '1b4212a49599eaa268d851aea277daf694a0eaf643365f0cc2386622dec65508';
+const UPDATE_FALLBACK_SHA256 = 'ca663dc542a67a65932661d2593f60f930ff7f4cf14a81ff652f67b3796038f5';
 const UPDATE_FALLBACK_NOTES = [
-  'قسم جديد «المعارض»: وثائق كل معرض (رخص، عدادات، عقود) وتنبيه قبل انتهائها',
-  'زر «جددت» يمدّ تاريخ الانتهاء سنة (قابلة للتعديل) ويحفظ سجل التجديد',
+  'وثائق الموظفين (الهوية والإقامة والجواز…) مع التاريخ الهجري وأيام تنبيه لكل وثيقة',
+  'الرئيسية: بطاقة «وثائق قريبة الانتهاء» للمعارض والموظفين',
 ];
 
 function versionCodeOfName(v) {
