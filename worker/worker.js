@@ -484,12 +484,12 @@ async function route(request, env, url) {
 const UPDATE_APK_ALLOW = 'https://github.com/ialshareef/majlis-orders/releases/download/';
 /** أصل ملف الملف التعريفي PDF: المستودع العام عبر شبكة jsDelivr، ثم «vالإصدار/المسار» */
 const PROFILE_PDF_BASE = 'https://cdn.jsdelivr.net/gh/ialshareef/majlis-orders@';
-const UPDATE_FALLBACK_VERSION = '1.1.60';
+const UPDATE_FALLBACK_VERSION = '1.1.61';
 // بصمة asalh-najd-1.1.43.apk (إصدار GitHub v1.1.43، بناء CI الموقّع — مُتحقَّق منها بعد التنزيل:
 // versionName 1.1.43 وversionCode 10143، ونفس شهادة توقيع 1.1.42).
-const UPDATE_FALLBACK_SHA256 = 'ca663dc542a67a65932661d2593f60f930ff7f4cf14a81ff652f67b3796038f5';
+const UPDATE_FALLBACK_SHA256 = '02db0e939512ee9930b9a601192c428471cdf729a8f7435ff2e077a032056c38';
 const UPDATE_FALLBACK_NOTES = [
-  'وثائق الموظفين (الهوية والإقامة والجواز…) مع التاريخ الهجري وأيام تنبيه لكل وثيقة',
+  'الملف التعريفي: رابط موقع المعرض الصحيح في خرائط جوجل ورمز QR',
   'الرئيسية: بطاقة «وثائق قريبة الانتهاء» للمعارض والموظفين',
 ];
 
